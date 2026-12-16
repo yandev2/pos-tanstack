@@ -1,0 +1,22 @@
+[Unit]
+Description=POS Sawit & Pupuk API Server (Hono + Node.js)
+After=network.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/var/www/pos-sawit/current
+Environment=NODE_ENV=production
+EnvironmentFile=/var/www/pos-sawit/shared/.env
+ExecStart=/usr/bin/node /var/www/pos-sawit/current/apps/api/dist/index.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/www/pos-sawit/shared/storage /var/www/pos-sawit/shared/logs
+
+[Install]
+WantedBy=multi-user.target
+

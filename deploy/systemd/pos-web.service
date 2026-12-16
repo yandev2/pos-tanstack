@@ -1,0 +1,21 @@
+[Unit]
+Description=POS Sawit & Pupuk Web SSR Server (TanStack Start)
+After=network.target pos-api.service
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/var/www/pos-sawit/current
+Environment=NODE_ENV=production
+EnvironmentFile=/var/www/pos-sawit/shared/.env
+ExecStart=/usr/bin/node /var/www/pos-sawit/current/apps/web/server.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+

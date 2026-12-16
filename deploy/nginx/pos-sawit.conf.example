@@ -1,0 +1,68 @@
+# ==============================================================================
+# POS Sawit & Pupuk — Production Nginx Reverse Proxy Template (1 Domain Same-Origin)
+# Salin ke /etc/nginx/sites-available/pos.ryandev.cloud lalu jalankan:
+#   sudo ln -sfn /etc/nginx/sites-available/pos.ryandev.cloud /etc/nginx/sites-enabled/
+#   sudo nginx -t && sudo systemctl reload nginx
+#   sudo certbot --nginx -d pos.ryandev.cloud --redirect
+# ==============================================================================
+
+upstream pos_web {
+    server 127.0.0.1:3100;
+    keepalive 32;
+}
+
+upstream pos_api {
+    server 127.0.0.1:4100;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name pos.ryandev.cloud;
+
+    # Batas body 20 MB (cukup untuk chunk upload backup 5 MB + upload foto produk/CMS + overhead)
+    client_max_body_size 20m;
+    server_tokens off;
+
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/json application/javascript application/xml image/svg+xml;
+
+    # Backend API (/api/*) — termasuk streaming download backup & chunked upload
+    location /api/ {
+        proxy_pass http://pos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 180s;
+        proxy_send_timeout 180s;
+    }
+
+    # Health Probe API
+    location = /health/ready {
+        proxy_pass http://pos_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Frontend TanStack Start SSR
+    location / {
+        proxy_pass http://pos_web;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+}
+

@@ -1,0 +1,35 @@
+{
+  "name": "@repo/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "seed:demo": "tsx src/seed-demo.ts",
+    "test": "vitest run src"
+  },
+  "dependencies": {
+    "@repo/contracts": "workspace:*",
+    "@repo/db": "workspace:*",
+    "@repo/env": "workspace:*",
+    "@repo/logger": "workspace:*",
+    "@repo/storage": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "exceljs": "catalog:",
+    "ioredis": "catalog:",
+    "archiver": "catalog:",
+    "yauzl": "catalog:"
+  },
+  "devDependencies": {
+    "@types/archiver": "catalog:",
+    "@types/node": "catalog:",
+    "@types/yauzl": "catalog:"
+  }
+}

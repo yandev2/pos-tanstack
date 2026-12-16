@@ -1,0 +1,503 @@
+@import '@fontsource-variable/inter';
+@import 'tailwindcss';
+
+/*
+ * Native light/dark color-scheme mengikuti preferensi sistem secara default,
+ * dan menghormati override dari <meta name="color-scheme"> tanpa bergantung pada class JS.
+ */
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
+
+  /* Palet Soft Slate (permukaan netral nyaman) + Vivid Balanced Accents */
+  --background: light-dark(#f3f5f8, #11161f);
+  --foreground: light-dark(#1e293b, #dde4ee);
+  --card: light-dark(#fbfcfd, #171e29);
+  --card-foreground: light-dark(#1e293b, #dde4ee);
+  --popover: light-dark(#ffffff, #1c2432);
+  --popover-foreground: light-dark(#1e293b, #dde4ee);
+
+  /* Aksen Hijau Perkebunan (Primary Emerald yang hidup & kontras) */
+  --primary: light-dark(#059669, #059669);
+  --primary-hover: light-dark(#047857, #10b981);
+  --primary-active: light-dark(#065f46, #047857);
+  --primary-foreground: #ffffff;
+
+  --secondary: light-dark(#e6ecf3, #202a3a);
+  --secondary-foreground: light-dark(#1e293b, #d5dfec);
+  --muted: light-dark(#eaeff5, #1e2736);
+  --muted-foreground: light-dark(#5b6b82, #8f9eb3);
+  --accent: light-dark(#d1fae5, #0c2b21);
+  --accent-foreground: light-dark(#047857, #6ee7b7);
+  --chart-profit: light-dark(#65a30d, #84cc16);
+
+  /* Aksen Merah (Crimson Vivid) */
+  --destructive: light-dark(#ef4444, #f87171);
+  --destructive-hover: light-dark(#dc2626, #ef4444);
+  --destructive-active: light-dark(#b91c1c, #dc2626);
+  --destructive-fg: light-dark(#dc2626, #fca5a5);
+  --destructive-bg: light-dark(#fee2e2, rgb(239 68 68 / 0.18));
+  --destructive-border: light-dark(#f87171, rgb(248 113 113 / 0.45));
+  --destructive-foreground: #ffffff;
+
+  /* Aksen Hijau (Fresh Emerald Vivid) */
+  --success: light-dark(#10b981, #34d399);
+  --success-fg: light-dark(#047857, #34d399);
+  --success-bg: light-dark(#d1fae5, rgb(16 185 129 / 0.18));
+  --success-border: light-dark(#34d399, rgb(52 211 153 / 0.45));
+
+  /* Aksen Kuning / Amber (Warm Golden Vivid) */
+  --warning: light-dark(#f59e0b, #fbbf24);
+  --warning-fg: light-dark(#b45309, #fcd34d);
+  --warning-bg: light-dark(#fef3c7, rgb(245 158 11 / 0.18));
+  --warning-border: light-dark(#fbbf24, rgb(251 191 36 / 0.45));
+
+  /* Aksen Oranye (Warm Tangerine Vivid) */
+  --orange: light-dark(#f97316, #fb923c);
+  --orange-fg: light-dark(#c2410c, #fdba74);
+  --orange-bg: light-dark(#ffedd5, rgb(249 115 22 / 0.18));
+  --orange-border: light-dark(#fb923c, rgb(251 146 60 / 0.45));
+
+  /* Aksen Biru Langit (Info Azure Vivid) */
+  --info: light-dark(#0ea5e9, #38bdf8);
+  --info-fg: light-dark(#0369a1, #7dd3fc);
+  --info-bg: light-dark(#e0f2fe, rgb(14 165 233 / 0.18));
+  --info-border: light-dark(#38bdf8, rgb(56 189 248 / 0.45));
+
+  /* Aksen Indigo / Violet */
+  --violet: light-dark(#6366f1, #818cf8);
+  --violet-fg: light-dark(#4338ca, #a5b4fc);
+  --violet-bg: light-dark(#e0e7ff, rgb(99 102 241 / 0.18));
+  --violet-border: light-dark(#818cf8, rgb(129 140 248 / 0.45));
+
+  /* Permukaan Gelap Invers */
+  --surface-inverse: #0f172a;
+  --surface-inverse-elevated: #1e293b;
+  --surface-inverse-hover: #334155;
+  --surface-inverse-foreground: #f8fafc;
+  --surface-inverse-muted: #94a3b8;
+  --surface-inverse-subtle: #64748b;
+  --surface-inverse-border: #1e293b;
+  --scrim: #020617;
+
+  /* Warna Merek Pihak Ketiga */
+  --brand-whatsapp: #25d366;
+  --brand-facebook: #1877f2;
+
+  /* Palet Latar Parallax Perkebunan & Kartu Login Interaktif (Light & Dark Mode) */
+  --galaxy-bg-start: light-dark(#ecfdf5, #04110b);
+  --galaxy-bg-mid: light-dark(#e2f7ec, #071c12);
+  --galaxy-bg-end: light-dark(#f0fdf4, #0b2417);
+  --galaxy-nebula-1: light-dark(rgb(16 185 129 / 0.22), rgb(16 185 129 / 0.3));
+  --galaxy-nebula-2: light-dark(rgb(132 204 22 / 0.18), rgb(132 204 22 / 0.22));
+  --galaxy-nebula-3: light-dark(rgb(5 150 105 / 0.18), rgb(20 184 166 / 0.22));
+  --galaxy-star-primary: light-dark(rgb(5 150 105 / 0.72), rgb(226 232 240 / 0.92));
+  --galaxy-star-secondary: light-dark(rgb(16 185 129 / 0.62), rgb(110 231 183 / 0.85));
+  --galaxy-constellation: light-dark(rgb(16 185 129 / 0.22), rgb(52 211 153 / 0.28));
+  --galaxy-card-bg: light-dark(rgb(255 255 255 / 0.82), rgb(9 24 17 / 0.76));
+  --galaxy-card-border: light-dark(rgb(16 185 129 / 0.25), rgb(52 211 153 / 0.22));
+  --galaxy-spotlight: light-dark(rgb(16 185 129 / 0.14), rgb(52 211 153 / 0.18));
+
+  --border: light-dark(#dde3ec, #263142);
+  --input: light-dark(#cfd7e3, #334157);
+  --ring: light-dark(#10b981, #34d399);
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --font-sans:
+    'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-chart-profit: var(--chart-profit);
+  --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-active: var(--destructive-active);
+  --color-destructive-fg: var(--destructive-fg);
+  --color-destructive-bg: var(--destructive-bg);
+  --color-destructive-border: var(--destructive-border);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-fg: var(--success-fg);
+  --color-success-bg: var(--success-bg);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-fg: var(--warning-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-border: var(--warning-border);
+  --color-orange: var(--orange);
+  --color-orange-fg: var(--orange-fg);
+  --color-orange-bg: var(--orange-bg);
+  --color-orange-border: var(--orange-border);
+  --color-info: var(--info);
+  --color-info-fg: var(--info-fg);
+  --color-info-bg: var(--info-bg);
+  --color-info-border: var(--info-border);
+  --color-violet: var(--violet);
+  --color-violet-fg: var(--violet-fg);
+  --color-violet-bg: var(--violet-bg);
+  --color-violet-border: var(--violet-border);
+  --color-surface-inverse: var(--surface-inverse);
+  --color-surface-inverse-elevated: var(--surface-inverse-elevated);
+  --color-surface-inverse-hover: var(--surface-inverse-hover);
+  --color-surface-inverse-foreground: var(--surface-inverse-foreground);
+  --color-surface-inverse-muted: var(--surface-inverse-muted);
+  --color-surface-inverse-subtle: var(--surface-inverse-subtle);
+  --color-surface-inverse-border: var(--surface-inverse-border);
+  --color-scrim: var(--scrim);
+  --color-brand-whatsapp: var(--brand-whatsapp);
+  --color-brand-facebook: var(--brand-facebook);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Smooth Motion System (GPU-Composited: opacity & transform only) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+}
+
+dialog {
+  opacity: 0;
+}
+
+dialog[open] {
+  opacity: 1;
+  transition:
+    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(0) scale(1);
+
+    @starting-style {
+      transform: translateY(8px) scale(0.97);
+    }
+  }
+}
+
+dialog[open]::backdrop {
+  background-color: rgb(2 6 23 / 0.48);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition: background-color 200ms ease-out;
+
+  @starting-style {
+    background-color: rgb(2 6 23 / 0);
+  }
+}
+
+dialog[open][data-closing] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease-out;
+}
+
+dialog[open][data-closing]::backdrop {
+  background-color: rgb(2 6 23 / 0);
+  transition: background-color 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog[open],
+  dialog[open]::backdrop,
+  dialog[open][data-closing],
+  dialog[open][data-closing]::backdrop {
+    transition-duration: 80ms;
+  }
+}
+
+@keyframes dms-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dms-popover-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dms-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dms-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dms-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dms-animate-popover {
+  animation: dms-fade-in 140ms ease-out both;
+}
+
+.dms-animate-popover-up {
+  animation: dms-fade-in 140ms ease-out both;
+}
+
+.dms-animate-toast {
+  animation: dms-fade-in 150ms ease-out both;
+}
+
+.dms-page-enter {
+  animation: dms-fade-in 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dms-animate-popover {
+    animation: dms-popover-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .dms-animate-popover-up {
+    animation: dms-popover-up-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .dms-animate-toast {
+    animation: dms-toast-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .dms-page-enter {
+    animation: dms-page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* Responsive Data Table container & sticky headers */
+.dms-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.dms-table-wrapper thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+/* Slim, smooth custom scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 32%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.dms-scroll-smooth {
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Rich text content typography (Tiptap editor & rendered HTML on public pages) */
+.rich-content p {
+  margin-block: 0.35rem;
+  line-height: 1.65;
+}
+
+.rich-content p:first-child {
+  margin-top: 0;
+}
+
+.rich-content p:last-child {
+  margin-bottom: 0;
+}
+
+.rich-content h3,
+.rich-content h4 {
+  margin-top: 0.75rem;
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+}
+
+.rich-content ul {
+  margin-block: 0.4rem;
+  list-style-type: disc;
+  padding-left: 1.25rem;
+}
+
+.rich-content ol {
+  margin-block: 0.4rem;
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+}
+
+.rich-content li {
+  margin-block: 0.2rem;
+}
+
+.rich-content blockquote {
+  margin-block: 0.5rem;
+  border-left: 3px solid var(--primary);
+  padding-left: 0.75rem;
+  opacity: 0.9;
+}
+
+.tiptap p.is-editor-empty:first-child::before {
+  color: var(--muted-foreground);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Landing page entrance & scroll-driven reveal animations (compositor-only, reduced-motion safe) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes hero-fade-up {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  .hero-fade-in {
+    animation: hero-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: var(--reveal-delay, 0ms);
+  }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes scroll-fade-up {
+      from {
+        opacity: 0;
+        translate: 0 18px;
+      }
+      to {
+        opacity: 1;
+        translate: 0 0;
+      }
+    }
+
+    .scroll-reveal {
+      animation: scroll-fade-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 28%;
+    }
+  }
+
+  @supports not ((animation-timeline: view()) and (animation-range: entry)) {
+    .scroll-reveal.scroll-reveal-pending {
+      opacity: 0;
+      translate: 0 16px;
+      transition:
+        opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+        translate 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .scroll-reveal.scroll-reveal-visible {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+}
