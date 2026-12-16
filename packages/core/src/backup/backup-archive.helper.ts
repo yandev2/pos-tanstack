@@ -1,5 +1,6 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Readable } from 'node:stream';
+import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ERROR_CODE } from '@repo/contracts';
 import yauzl, { type Entry, type ZipFile } from 'yauzl';
@@ -243,14 +244,227 @@ export async function validateBackupZipFileStreaming(
   };
 }
 
+export interface ForeignKeyEdge {
+  readonly childTable: string;
+  readonly parentTable: string;
+}
+
+/**
+ * Mengurutkan daftar tabel secara topologis (tabel parent terlebih dahulu sebelum tabel child)
+ * berdasarkan relasi Foreign Key agar restore data berjalan aman tanpa perlu hak superuser
+ * (`SET session_replication_role = replica`).
+ */
+export function sortTablesTopologically(
+  tables: readonly string[],
+  fkEdges: readonly ForeignKeyEdge[],
+): string[] {
+  const tableSet = new Set(tables);
+  const inDegree = new Map<string, number>();
+  const childrenByParent = new Map<string, Set<string>>();
+
+  for (const t of tables) {
+    inDegree.set(t, 0);
+    childrenByParent.set(t, new Set());
+  }
+
+  for (const edge of fkEdges) {
+    if (
+      edge.childTable === edge.parentTable ||
+      !tableSet.has(edge.childTable) ||
+      !tableSet.has(edge.parentTable)
+    ) {
+      continue;
+    }
+    const children = childrenByParent.get(edge.parentTable);
+    if (children && !children.has(edge.childTable)) {
+      children.add(edge.childTable);
+      inDegree.set(edge.childTable, (inDegree.get(edge.childTable) ?? 0) + 1);
+    }
+  }
+
+  const queue: string[] = [...tables]
+    .filter((t) => (inDegree.get(t) ?? 0) === 0)
+    .sort((a, b) => a.localeCompare(b));
+  const ordered: string[] = [];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) break;
+    ordered.push(current);
+
+    const children = [...(childrenByParent.get(current) ?? [])].sort((a, b) => a.localeCompare(b));
+    for (const child of children) {
+      const nextDeg = (inDegree.get(child) ?? 1) - 1;
+      inDegree.set(child, nextDeg);
+      if (nextDeg === 0) {
+        queue.push(child);
+      }
+    }
+    queue.sort((a, b) => a.localeCompare(b));
+  }
+
+  // Pengaman bila ada siklus FK tak terduga: tambahkan sisa tabel secara alfabetis
+  if (ordered.length < tables.length) {
+    const seen = new Set(ordered);
+    for (const t of [...tables].sort((a, b) => a.localeCompare(b))) {
+      if (!seen.has(t)) ordered.push(t);
+    }
+  }
+
+  return ordered;
+}
+
+/**
+ * Membersihkan perintah khusus superuser (`SET session_replication_role`) dari native SQL data dump
+ * dan mengurutkan ulang blok `INSERT INTO "<table>"` mengikuti urutan topologis FK (parent -> child)
+ * dengan tetap menjaga nilai string multi-baris secara utuh.
+ */
+export function sanitizeAndReorderNativeSql(
+  rawSql: string,
+  orderedTables: readonly string[],
+): string {
+  const lines = rawSql.replace(/\r\n/g, '\n').split('\n');
+  const headerLines: string[] = [];
+  const footerLines: string[] = [];
+  const insertsByTable = new Map<string, string[]>();
+  const encounteredOrder: string[] = [];
+
+  let activeTable: string | null = null;
+  let activeBuffer: string[] = [];
+  let inFooter = false;
+
+  const flushActiveInsert = () => {
+    if (!activeTable || activeBuffer.length === 0) {
+      activeTable = null;
+      activeBuffer = [];
+      return;
+    }
+    let list = insertsByTable.get(activeTable);
+    if (!list) {
+      list = [];
+      insertsByTable.set(activeTable, list);
+      encounteredOrder.push(activeTable);
+    }
+    list.push(activeBuffer.join('\n'));
+    activeTable = null;
+    activeBuffer = [];
+  };
+
+  for (const line of lines) {
+    if (/^\s*SET\s+session_replication_role\s*=/i.test(line)) {
+      flushActiveInsert();
+      continue;
+    }
+
+    const insertMatch = /^INSERT\s+INTO\s+"([^"]+)"\s*\(/i.exec(line);
+    if (insertMatch) {
+      flushActiveInsert();
+      activeTable = insertMatch[1] ?? null;
+      activeBuffer = [line];
+      continue;
+    }
+
+    if (/^\s*SELECT\s+setval\(/i.test(line)) {
+      flushActiveInsert();
+      inFooter = true;
+      footerLines.push(line);
+      continue;
+    }
+
+    if (activeTable) {
+      if (line === '' && activeBuffer[activeBuffer.length - 1]?.trimEnd().endsWith(');')) {
+        flushActiveInsert();
+        continue;
+      }
+      activeBuffer.push(line);
+      continue;
+    }
+
+    if (inFooter) {
+      footerLines.push(line);
+    } else {
+      headerLines.push(line);
+    }
+  }
+  flushActiveInsert();
+
+  const finalTableOrder: string[] = [];
+  const placed = new Set<string>();
+  for (const t of orderedTables) {
+    if (insertsByTable.has(t) && !placed.has(t)) {
+      finalTableOrder.push(t);
+      placed.add(t);
+    }
+  }
+  for (const t of encounteredOrder) {
+    if (!placed.has(t)) {
+      finalTableOrder.push(t);
+      placed.add(t);
+    }
+  }
+
+  const sections: string[] = [];
+  const trimmedHeader = headerLines.join('\n').trim();
+  if (trimmedHeader.length > 0) {
+    sections.push(trimmedHeader);
+  }
+  for (const t of finalTableOrder) {
+    const stmts = insertsByTable.get(t);
+    if (stmts && stmts.length > 0) {
+      sections.push(stmts.join('\n'));
+    }
+  }
+  const trimmedFooter = footerLines.join('\n').trim();
+  if (trimmedFooter.length > 0) {
+    sections.push(trimmedFooter);
+  }
+
+  return `${sections.join('\n\n')}\n`;
+}
+
+function createCrossVersionPgDumpSanitizerTransform(): Transform {
+  let remainder = '';
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      const text = remainder + (Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
+      const parts = text.split('\n');
+      remainder = parts.pop() ?? '';
+      const filtered = parts.filter(
+        (line) =>
+          !/^\s*\\(?:restrict|unrestrict)\b/i.test(line) &&
+          !/^\s*SET\s+transaction_timeout\s*=/i.test(line) &&
+          !/^\s*SET\s+session_replication_role\s*=/i.test(line),
+      );
+      if (filtered.length > 0) {
+        this.push(`${filtered.join('\n')}\n`);
+      }
+      callback();
+    },
+    flush(callback) {
+      if (
+        remainder.length > 0 &&
+        !/^\s*\\(?:restrict|unrestrict)\b/i.test(remainder) &&
+        !/^\s*SET\s+transaction_timeout\s*=/i.test(remainder) &&
+        !/^\s*SET\s+session_replication_role\s*=/i.test(remainder)
+      ) {
+        this.push(remainder);
+      }
+      callback();
+    },
+  });
+}
+
 /**
  * Mengekstrak `database.sql` dari arsip ZIP secara streaming ke berkas SQL tujuan di disk.
- * Jika dump mengandung `CREATE TABLE` (hasil `pg_dump`), otomatis menyisipkan reset schema atomik
- * (`DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;`) di awal berkas agar aman di-restore.
+ * - Jika dump mengandung `CREATE TABLE` (hasil `pg_dump`), otomatis menyisipkan reset schema atomik
+ *   serta membersihkan direktif lintas-versi (`\restrict`, `SET transaction_timeout`).
+ * - Jika dump berupa native SQL data dump, otomatis membersihkan `SET session_replication_role`
+ *   dan mengurutkan ulang blok `INSERT` sesuai urutan topologis FK agar aman untuk non-superuser.
  */
 export async function extractBackupDatabaseSqlStreaming(
   absZipPath: string,
   destSqlPath: string,
+  options?: { readonly orderedTables?: readonly string[] },
 ): Promise<{ readonly hasDdlSchema: boolean }> {
   const detectHasDdl = async (): Promise<boolean> => {
     const zipFile = await openZipFile(absZipPath);
@@ -321,8 +535,10 @@ export async function extractBackupDatabaseSqlStreaming(
             const out = openLocalWriteStream(destSqlPath, 'utf8');
             if (hasDdlSchema) {
               out.write('DROP SCHEMA IF EXISTS public CASCADE;\nCREATE SCHEMA public;\n');
+              await pipeline(readStream, createCrossVersionPgDumpSanitizerTransform(), out);
+            } else {
+              await pipeline(readStream, out);
             }
-            await pipeline(readStream, out);
             resolvePromise();
           } catch (err) {
             rejectPromise(err);
@@ -333,6 +549,17 @@ export async function extractBackupDatabaseSqlStreaming(
     });
   } finally {
     zipFile.close();
+  }
+
+  if (!hasDdlSchema) {
+    const rawSql = await fs.readFile(destSqlPath, 'utf8');
+    if (
+      /SET\s+session_replication_role\s*=/i.test(rawSql) ||
+      (options?.orderedTables && options.orderedTables.length > 0)
+    ) {
+      const sanitized = sanitizeAndReorderNativeSql(rawSql, options?.orderedTables ?? []);
+      await fs.writeFile(destSqlPath, sanitized, 'utf8');
+    }
   }
 
   return { hasDdlSchema };

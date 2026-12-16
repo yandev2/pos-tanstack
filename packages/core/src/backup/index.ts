@@ -3,7 +3,10 @@ export {
   buildSafeUploadedBackupFileName,
   extractBackupDatabaseSqlStreaming,
   extractBackupStorageEntriesStreaming,
+  sanitizeAndReorderNativeSql,
+  sortTablesTopologically,
   validateBackupZipFileStreaming,
+  type ForeignKeyEdge,
   type ValidatedBackupArchiveInfo,
 } from './backup-archive.helper.js';
 export {

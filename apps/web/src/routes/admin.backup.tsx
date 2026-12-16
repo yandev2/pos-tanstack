@@ -148,6 +148,7 @@ function AdminBackupPage() {
   );
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
+  const [dismissedJobErrorAt, setDismissedJobErrorAt] = useState<string | null>(null);
 
   const backupsQuery = useBackupsQuery();
   const createBackupMutation = useCreateBackupMutation();
@@ -545,6 +546,22 @@ function AdminBackupPage() {
                 }
                 stage={jobStatus.stage || 'Memproses di background queue...'}
                 progress={jobStatus.progress || 15}
+              />
+            ) : null}
+            {!isJobProcessing &&
+            jobStatus?.status === 'failed' &&
+            jobStatus.error &&
+            dismissedJobErrorAt !== jobStatus.updatedAt ? (
+              <AutoAlert
+                type="error"
+                title={
+                  jobStatus.type === 'restore'
+                    ? `Restore Atomik Gagal (${jobStatus.fileName ?? 'arsip'})`
+                    : 'Pembuatan Backup Gagal'
+                }
+                message={jobStatus.error}
+                durationMs={0}
+                onClose={() => setDismissedJobErrorAt(jobStatus.updatedAt)}
               />
             ) : null}
             <TableFilterBar

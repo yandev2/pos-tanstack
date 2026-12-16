@@ -12,6 +12,8 @@ import {
   evaluateBackupScheduleDue,
   extractBackupDatabaseSqlStreaming,
   extractBackupStorageEntriesStreaming,
+  sanitizeAndReorderNativeSql,
+  sortTablesTopologically,
   validateBackupZipFileStreaming,
 } from './index.js';
 
@@ -200,5 +202,63 @@ describe('@repo/core backup streaming ZIP validation & extraction', () => {
     const noSqlZip = join(dir, 'no-sql.zip');
     await createZipFile(noSqlZip, [{ name: 'manifest.json', content: '{}' }]);
     await expect(validateBackupZipFileStreaming(noSqlZip)).rejects.toThrow(/database\.sql/i);
+  });
+
+  it('strips superuser session_replication_role and reorders native SQL inserts by FK topology', async () => {
+    const ordered = sortTablesTopologically(
+      ['sale_items', 'sales', 'products', 'users'],
+      [
+        { childTable: 'sales', parentTable: 'users' },
+        { childTable: 'sale_items', parentTable: 'sales' },
+        { childTable: 'sale_items', parentTable: 'products' },
+      ],
+    );
+    expect(ordered.indexOf('users')).toBeLessThan(ordered.indexOf('sales'));
+    expect(ordered.indexOf('sales')).toBeLessThan(ordered.indexOf('sale_items'));
+    expect(ordered.indexOf('products')).toBeLessThan(ordered.indexOf('sale_items'));
+
+    const legacyAlphabeticalSql = [
+      '-- POS Sawit & Pupuk Native SQL Data Dump',
+      'SET session_replication_role = replica;',
+      '',
+      'TRUNCATE TABLE "products", "sale_items", "sales", "users" RESTART IDENTITY CASCADE;',
+      '',
+      'INSERT INTO "sale_items" ("id", "sale_id") VALUES (\'si-1\', \'s-1\');',
+      '',
+      'INSERT INTO "sales" ("id", "created_by", "notes") VALUES (\'s-1\', \'u-1\', \'baris 1',
+      "baris 2');",
+      '',
+      'INSERT INTO "users" ("id", "email") VALUES (\'u-1\', \'admin@test.local\');',
+      '',
+      "SELECT setval('seq', 1, true);",
+      'SET session_replication_role = DEFAULT;',
+    ].join('\n');
+
+    const rewritten = sanitizeAndReorderNativeSql(legacyAlphabeticalSql, ordered);
+    expect(rewritten).not.toMatch(/session_replication_role/i);
+    expect(rewritten).toContain("'baris 1\nbaris 2'");
+    expect(rewritten.indexOf('INSERT INTO "users"')).toBeLessThan(
+      rewritten.indexOf('INSERT INTO "sales"'),
+    );
+    expect(rewritten.indexOf('INSERT INTO "sales"')).toBeLessThan(
+      rewritten.indexOf('INSERT INTO "sale_items"'),
+    );
+    expect(rewritten.indexOf('TRUNCATE TABLE')).toBeLessThan(
+      rewritten.indexOf('INSERT INTO "users"'),
+    );
+    expect(rewritten.indexOf('INSERT INTO "sale_items"')).toBeLessThan(
+      rewritten.indexOf('SELECT setval'),
+    );
+
+    const dir = await makeTempDir();
+    const zipPath = join(dir, 'legacy-native.zip');
+    await createZipFile(zipPath, [{ name: 'database.sql', content: legacyAlphabeticalSql }]);
+    const outSqlPath = join(dir, 'sanitized.sql');
+    await extractBackupDatabaseSqlStreaming(zipPath, outSqlPath, { orderedTables: ordered });
+    const extracted = await readFile(outSqlPath, 'utf8');
+    expect(extracted).not.toMatch(/session_replication_role/i);
+    expect(extracted.indexOf('INSERT INTO "users"')).toBeLessThan(
+      extracted.indexOf('INSERT INTO "sales"'),
+    );
   });
 });

@@ -30,6 +30,7 @@ import {
   buildSafeUploadedBackupFileName,
   extractBackupDatabaseSqlStreaming,
   extractBackupStorageEntriesStreaming,
+  sortTablesTopologically,
   validateBackupZipFileStreaming,
 } from './backup-archive.helper.js';
 import {
@@ -581,6 +582,34 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
     return items;
   }
 
+  async function getTopologicalPublicTables(): Promise<string[]> {
+    const tablesRows = await sqlClient.unsafe<Array<{ tablename: string }>>(
+      `SELECT tablename FROM pg_tables
+       WHERE schemaname = 'public'
+         AND tablename NOT IN ('__drizzle_migrations', 'sessions')
+       ORDER BY tablename`,
+    );
+    const rawTables = tablesRows.map((r: { tablename: string }) => r.tablename);
+    const fkRows = await sqlClient.unsafe<Array<{ child_table: string; parent_table: string }>>(
+      `SELECT DISTINCT
+         child.relname AS child_table,
+         parent.relname AS parent_table
+       FROM pg_constraint con
+       JOIN pg_class child ON child.oid = con.conrelid
+       JOIN pg_namespace child_ns ON child_ns.oid = child.relnamespace
+       JOIN pg_class parent ON parent.oid = con.confrelid
+       JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
+       WHERE con.contype = 'f'
+         AND child_ns.nspname = 'public'
+         AND parent_ns.nspname = 'public'
+         AND child.relname <> parent.relname`,
+    );
+    return sortTablesTopologically(
+      rawTables,
+      fkRows.map((r) => ({ childTable: r.child_table, parentTable: r.parent_table })),
+    );
+  }
+
   async function generateDatabaseDumpToFile(destSqlPath: string): Promise<{
     readonly tool: 'pg_dump' | 'pg_native_dump';
   }> {
@@ -610,15 +639,10 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       }
 
       // Fallback real SQL data dump streaming ke disk ketika binary pg_dump tidak tersedia di PATH
+      // Menggunakan urutan topologis Foreign Key (parent -> child) sehingga aman di-restore oleh non-superuser.
       const out = openLocalWriteStream(destSqlPath, 'utf8');
       try {
-        const tablesRows = await sqlClient.unsafe<Array<{ tablename: string }>>(
-          `SELECT tablename FROM pg_tables
-           WHERE schemaname = 'public'
-             AND tablename NOT IN ('__drizzle_migrations', 'sessions')
-           ORDER BY tablename`,
-        );
-        const tableNames = tablesRows.map((r: { tablename: string }) => r.tablename);
+        const tableNames = await getTopologicalPublicTables();
 
         const colMetaRows = await sqlClient.unsafe<
           Array<{
@@ -651,7 +675,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
 
         await writeLineToStream(
           out,
-          `-- POS Sawit & Pupuk Native SQL Data Dump\n-- Generated at ${new Date().toISOString()}\nSET session_replication_role = replica;\n\n`,
+          `-- POS Sawit & Pupuk Native SQL Data Dump (FK Topological Order)\n-- Generated at ${new Date().toISOString()}\n\n`,
         );
 
         // SATU TRUNCATE sekaligus di awal agar CASCADE parent tidak menghapus child yang sudah di-INSERT
@@ -691,7 +715,6 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
           );
         }
 
-        await writeLineToStream(out, `\nSET session_replication_role = DEFAULT;\n`);
         await new Promise<void>((resolvePromise, rejectPromise) => {
           out.end(() => resolvePromise());
           out.once('error', rejectPromise);
@@ -1149,8 +1172,9 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
 
       await withTempWorkspace('pos-sawit-restore-', async (ws) => {
         try {
+          const orderedTables = await getTopologicalPublicTables().catch(() => []);
           const sqlFilePath = path.join(ws.dir, 'database.sql');
-          await extractBackupDatabaseSqlStreaming(st.absPath, sqlFilePath);
+          await extractBackupDatabaseSqlStreaming(st.absPath, sqlFilePath, { orderedTables });
 
           try {
             await execFileAsync('psql', ['-1', '-v', 'ON_ERROR_STOP=1', '-f', sqlFilePath], {

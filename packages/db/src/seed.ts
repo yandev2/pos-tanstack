@@ -1,4 +1,5 @@
 import { randomBytes, scrypt } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { USER_ROLE } from '@repo/contracts';
@@ -542,7 +543,8 @@ export async function runSeed(): Promise<void> {
 }
 
 const isDirectExecution =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] !== undefined &&
+  realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
 
 if (isDirectExecution) {
   runSeed().catch((err: unknown) => {
