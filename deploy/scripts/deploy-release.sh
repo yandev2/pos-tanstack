@@ -95,6 +95,10 @@ if [[ ! -f "${SHARED_DIR}/.env" ]]; then
   fail "Missing ${SHARED_DIR}/.env! Provision production environment variables before deploying."
 fi
 
+if [[ ! -r "${SHARED_DIR}/.env" ]]; then
+  fail "${SHARED_DIR}/.env tidak bisa dibaca oleh user '$(whoami)'! Jalankan di VPS: sudo chown deploy:deploy ${SHARED_DIR}/.env && chmod 600 ${SHARED_DIR}/.env"
+fi
+
 if [[ ! -f "${TARBALL_PATH}" ]]; then
   fail "Release tarball not found at ${TARBALL_PATH}"
 fi
