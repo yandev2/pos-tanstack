@@ -15,7 +15,7 @@ const { default: serverEntry } = await import('./dist/server/server.js');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(__dirname, 'dist/client');
 const host = process.env['HOST'] || '127.0.0.1';
-const port = Number(process.env['PORT'] || process.env['WEB_PORT'] || 3100);
+const port = Number(process.env['PORT'] || process.env['WEB_PORT'] || 3400);
 
 function isSeoIndexablePath(pathname) {
   if (pathname === '/' || pathname === '/produk') {

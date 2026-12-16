@@ -25,8 +25,8 @@ read_env_value() {
 
 API_PORT="${API_PORT:-$(read_env_value API_PORT "${SHARED_DIR}/.env")}"
 WEB_PORT="${WEB_PORT:-$(read_env_value WEB_PORT "${SHARED_DIR}/.env")}"
-API_PORT="${API_PORT:-4100}"
-WEB_PORT="${WEB_PORT:-3100}"
+API_PORT="${API_PORT:-4400}"
+WEB_PORT="${WEB_PORT:-3400}"
 
 log() {
   printf '[%s] [rollback] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"

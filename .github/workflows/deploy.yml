@@ -2,7 +2,7 @@ name: Deploy Production (Atomic Release)
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
   workflow_dispatch:
     inputs:
       action:
@@ -28,7 +28,7 @@ jobs:
     name: Build on GitHub & Atomic Release Deploy
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: production
+    environment: development
     if: github.event_name == 'push' || inputs.action == 'deploy'
 
     services:
@@ -84,7 +84,7 @@ jobs:
           REDIS_URL: redis://127.0.0.1:6379
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '' }}
           VITE_APP_NAME: ${{ vars.VITE_APP_NAME || 'POS Sawit & Pupuk' }}
-          VITE_APP_URL: ${{ vars.VITE_APP_URL || 'http://localhost:3100' }}
+          VITE_APP_URL: ${{ vars.VITE_APP_URL || 'http://localhost:3400' }}
 
       - name: Package lean production release tarball
         id: pack
@@ -135,7 +135,7 @@ jobs:
     name: Instant Atomic Rollback on VPS
     runs-on: ubuntu-latest
     timeout-minutes: 11
-    environment: production
+    environment: development
     if: github.event_name == 'workflow_dispatch' && inputs.action == 'rollback'
 
     steps:
