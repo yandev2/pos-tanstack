@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @repo/db db:migrate",
-    "db:seed": "pnpm --filter @repo/db db:seed"
+    "db:seed": "pnpm --filter @repo/db db:seed",
+    "db:seed:sawit": "pnpm --filter @repo/core seed:sawit"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

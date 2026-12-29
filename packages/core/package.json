@@ -13,6 +13,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "seed:demo": "tsx src/seed-demo.ts",
+    "seed:sawit": "tsx src/seed-sawit-batch1.ts",
     "test": "vitest run src"
   },
   "dependencies": {
