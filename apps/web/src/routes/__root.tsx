@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from '@tanstack/react-router';
+import { DynamicFavicon } from '../components/shared/dynamic-favicon';
 import { THEME_INIT_SCRIPT } from '../lib/theme';
 import { WaCartProvider } from '../lib/wa-cart';
 import '../styles/globals.css';
@@ -31,6 +32,7 @@ function RootDocument() {
       </head>
       <body className="min-h-screen antialiased">
         <QueryClientProvider client={queryClient}>
+          <DynamicFavicon />
           <WaCartProvider>
             <Outlet />
           </WaCartProvider>

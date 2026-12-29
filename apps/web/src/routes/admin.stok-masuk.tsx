@@ -79,6 +79,7 @@ function AdminInboundPage() {
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; msg: string } | null>(
     null,
   );
+  const [formError, setFormError] = useState<string | null>(null);
 
   const meQuery = useQuery({
     queryKey: ['auth-me'],
@@ -118,6 +119,7 @@ function AdminInboundPage() {
   const filterProductsList = filterProductsQuery.data?.items ?? productsList;
 
   const resetModal = () => {
+    setFormError(null);
     setSupplierType('EXTERNAL');
     setSupplierName('');
     setInboundDate(todayIsoDate());
@@ -174,15 +176,13 @@ function AdminInboundPage() {
       await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
     },
     onError: (err) => {
-      setFeedback({
-        tone: 'danger',
-        msg: err instanceof ApiClientError ? err.message : 'Gagal menyimpan barang masuk.',
-      });
+      setFormError(err instanceof ApiClientError ? err.message : 'Gagal menyimpan barang masuk.');
     },
   });
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     inboundMutation.mutate();
   };
 
@@ -388,12 +388,18 @@ function AdminInboundPage() {
 
       <FormDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open) setFormError(null);
+        }}
         title="Catat Barang Masuk"
         description="Pilih tipe pemasok (External / Internal) dan tulis langsung nama pemasoknya."
         widthClassName="max-w-3xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {formError ? (
+            <AlertBanner tone="danger" message={formError} onClose={() => setFormError(null)} />
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="inb-sup-type">Tipe Pemasok</Label>
@@ -473,7 +479,7 @@ function AdminInboundPage() {
                     key={idx}
                     className="space-y-2.5 rounded-lg border border-border bg-muted/25 p-3"
                   >
-                    <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1.5fr)_84px_minmax(0,1fr)_minmax(0,1fr)_36px]">
+                    <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1.5fr)_96px_minmax(0,1fr)_minmax(0,1fr)_36px]">
                       <div className="space-y-1">
                         <Label>Produk</Label>
                         <Select
@@ -482,8 +488,13 @@ function AdminInboundPage() {
                           onChange={(e) => {
                             const nextId = e.target.value;
                             const prod = productsList.find((p) => p.id === nextId);
+                            const nextQty =
+                              prod?.productType === 'BIBIT_SAWIT'
+                                ? Math.max(1, Math.round(item.qty || 1))
+                                : item.qty;
                             updateRow(idx, {
                               productId: nextId,
+                              qty: nextQty,
                               unitCost:
                                 prod?.lastPurchasePrice != null &&
                                 Number(prod.lastPurchasePrice) > 0
@@ -509,11 +520,14 @@ function AdminInboundPage() {
                         <Label>Qty</Label>
                         <Input
                           type="number"
-                          min={0.001}
+                          min={selectedProd?.productType === 'BIBIT_SAWIT' ? 1 : 0.001}
                           step={selectedProd?.productType === 'BIBIT_SAWIT' ? 1 : 'any'}
                           required
-                          value={item.qty}
-                          onChange={(e) => updateRow(idx, { qty: Number(e.target.value) })}
+                          value={item.qty === 0 ? '' : item.qty}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            updateRow(idx, { qty: raw === '' ? 0 : Number(raw) });
+                          }}
                           className="text-right tabular-nums"
                         />
                       </div>
@@ -576,6 +590,7 @@ function AdminInboundPage() {
                         <Label>Kode Batch (Opsional)</Label>
                         <Input
                           placeholder="Auto jika kosong"
+                          maxLength={64}
                           value={item.batchCode}
                           onChange={(e) => updateRow(idx, { batchCode: e.target.value })}
                         />

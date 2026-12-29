@@ -641,6 +641,7 @@ function AdminProductsPage() {
                     id="prod-min-stock"
                     type="number"
                     min={0}
+                    step={productType === 'BIBIT_SAWIT' ? 1 : 'any'}
                     value={minStock}
                     onChange={(e) => setMinStock(Number(e.target.value))}
                   />
