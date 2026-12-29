@@ -592,9 +592,7 @@ function AdminBackupPage() {
                     <div>
                       Aktif:{' '}
                       <span className="font-medium text-foreground">
-                        {effectiveSchedule.frequency === 'weekly'
-                          ? 'Setiap Minggu'
-                          : 'Setiap Hari'}{' '}
+                        {effectiveSchedule.frequency === 'weekly' ? 'Setiap Minggu' : 'Setiap Hari'}{' '}
                         pukul {effectiveSchedule.timeWib} WIB
                       </span>{' '}
                       · {effectiveSchedule.mode === 'full' ? 'Full Backup' : 'DB Only'} · retensi{' '}

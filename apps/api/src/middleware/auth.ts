@@ -98,7 +98,9 @@ export function requirePermission(permission: Permission): MiddlewareHandler<Api
   };
 }
 
-export function requireAnyPermission(permissions: readonly Permission[]): MiddlewareHandler<ApiEnv> {
+export function requireAnyPermission(
+  permissions: readonly Permission[],
+): MiddlewareHandler<ApiEnv> {
   return async (c, next) => {
     const user = c.get('user');
     if (!user) {

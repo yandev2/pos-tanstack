@@ -368,8 +368,9 @@ function AdminDashboardPage() {
         <StatCard
           label={`Penjualan (${String(s.period.dayCount)} Hari)`}
           value={formatRupiah(s.kpis.periodRevenue)}
-          hint={`${String(s.kpis.periodTxCount)} transaksi • Rata-rata ${formatRupiah(s.kpis.avgOrderValue)}${growth !== null ? ` • ${growth >= 0 ? '▲ +' : '▼ '}${String(growth)}% vs lalu` : ''
-            }`}
+          hint={`${String(s.kpis.periodTxCount)} transaksi • Rata-rata ${formatRupiah(s.kpis.avgOrderValue)}${
+            growth !== null ? ` • ${growth >= 0 ? '▲ +' : '▼ '}${String(growth)}% vs lalu` : ''
+          }`}
           accent="sky"
         />
 
@@ -467,20 +468,22 @@ function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => setChartMode('revenue_profit')}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${chartMode === 'revenue_profit'
-                  ? 'bg-primary text-primary-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  chartMode === 'revenue_profit'
+                    ? 'bg-primary text-primary-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
               >
                 {canViewProfit ? 'Omzet & Untung' : 'Omzet Harian'}
               </button>
               <button
                 type="button"
                 onClick={() => setChartMode('transactions')}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${chartMode === 'transactions'
-                  ? 'bg-primary text-primary-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  chartMode === 'transactions'
+                    ? 'bg-primary text-primary-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
               >
                 Transaksi
               </button>
@@ -548,10 +551,11 @@ function AdminDashboardPage() {
                     key={cat.productType}
                     type="button"
                     onClick={() => setProductTypeFilter(isSelected ? '' : cat.productType)}
-                    className={`w-full rounded-lg border p-2.5 text-left transition ${isSelected
-                      ? 'border-primary bg-primary/10'
-                      : 'border-border bg-muted/20 hover:bg-muted/40'
-                      }`}
+                    className={`w-full rounded-lg border p-2.5 text-left transition ${
+                      isSelected
+                        ? 'border-primary bg-primary/10'
+                        : 'border-border bg-muted/20 hover:bg-muted/40'
+                    }`}
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-foreground">{cat.label}</span>
@@ -599,8 +603,9 @@ function AdminDashboardPage() {
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                     <div
-                      className={`h-full rounded-full ${pm.paymentMethod === 'CASH' ? 'bg-amber-500' : 'bg-indigo-500'
-                        }`}
+                      className={`h-full rounded-full ${
+                        pm.paymentMethod === 'CASH' ? 'bg-amber-500' : 'bg-indigo-500'
+                      }`}
                       style={{ width: `${String(Math.min(100, pm.sharePercent))}%` }}
                     />
                   </div>
@@ -625,10 +630,11 @@ function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => setTopTab('qty')}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${topTab === 'qty'
-                  ? 'bg-primary text-primary-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  topTab === 'qty'
+                    ? 'bg-primary text-primary-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
               >
                 Terlaris (Qty)
               </button>
@@ -636,10 +642,11 @@ function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => setTopTab('profit')}
-                  className={`rounded-md px-2.5 py-1 font-medium transition ${topTab === 'profit'
-                    ? 'bg-primary text-primary-foreground shadow-2xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                    }`}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    topTab === 'profit'
+                      ? 'bg-primary text-primary-foreground shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
                 >
                   Untung Tertinggi
                 </button>
@@ -682,8 +689,9 @@ function AdminDashboardPage() {
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className={`h-full rounded-full ${topTab === 'profit' ? 'bg-emerald-500' : 'bg-primary'
-                          }`}
+                        className={`h-full rounded-full ${
+                          topTab === 'profit' ? 'bg-emerald-500' : 'bg-primary'
+                        }`}
                         style={{ width: `${String(pct)}%` }}
                       />
                     </div>
@@ -948,10 +956,7 @@ function AdminDashboardPage() {
                     <span className="font-semibold text-warning-fg">
                       Sisa {formatQty(item.stockQty)}
                     </span>
-                    <span className="text-muted-foreground">
-                      {' '}
-                      / min {formatQty(item.minStock)}
-                    </span>
+                    <span className="text-muted-foreground"> / min {formatQty(item.minStock)}</span>
                   </span>
                 </div>
               ))}

@@ -136,4 +136,3 @@ export function StorefrontProductCard({ product, onAddToCart }: StorefrontProduc
     </Card>
   );
 }
-

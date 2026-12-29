@@ -238,10 +238,7 @@ function PublicCatalogPage() {
             </div>
 
             {/* Inline Search + Sort */}
-            <form
-              onSubmit={handleSearchSubmit}
-              className="flex items-center gap-2 md:justify-end"
-            >
+            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 md:justify-end">
               <div className="relative flex-1 md:w-64 md:flex-initial">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-200/55" />
                 <input

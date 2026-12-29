@@ -172,7 +172,8 @@ function PublicProductDetailPage() {
   const starCounts = ([5, 4, 3, 2, 1] as const).map((star) => ({
     star,
     count:
-      item?.ratingBreakdown?.[star] ?? (item?.reviews ?? []).filter((r) => r.rating === star).length,
+      item?.ratingBreakdown?.[star] ??
+      (item?.reviews ?? []).filter((r) => r.rating === star).length,
   }));
 
   return (

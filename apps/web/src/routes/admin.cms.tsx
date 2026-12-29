@@ -2792,7 +2792,8 @@ function AdminCmsPage() {
               <Label>Tandai sebagai Pembeli Terverifikasi</Label>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Aktifkan hanya jika ulasan ini dipindahkan dari pelanggan yang benar-benar bertransaksi.
+              Aktifkan hanya jika ulasan ini dipindahkan dari pelanggan yang benar-benar
+              bertransaksi.
             </p>
           </div>
 

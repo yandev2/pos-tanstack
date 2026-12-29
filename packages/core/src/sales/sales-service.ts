@@ -365,74 +365,73 @@ export function createSalesService(db: DbClient): SalesServiceContract {
       const items = await db.select().from(saleItems).where(eq(saleItems.saleId, id));
       const itemIds = items.map((i) => i.id);
 
-      const [batchRows, voidRows, mentoringRows, creatorRows, voidActorRows, tokenRows, reviewRows] =
-        await Promise.all([
-          itemIds.length > 0
-            ? db
-                .select({
-                  saleItemId: saleItemBatches.saleItemId,
-                  batchId: saleItemBatches.batchId,
-                  batchCode: productBatches.batchCode,
-                  qty: saleItemBatches.qty,
-                  unitCost: saleItemBatches.unitCost,
-                  totalCost: saleItemBatches.totalCost,
-                })
-                .from(saleItemBatches)
-                .innerJoin(productBatches, eq(saleItemBatches.batchId, productBatches.id))
-                .where(inArray(saleItemBatches.saleItemId, itemIds))
-            : Promise.resolve([]),
-          db
-            .select({
-              item: saleVoidItems,
-              header: saleVoids,
-              sale: sales,
-            })
-            .from(saleVoidItems)
-            .innerJoin(saleVoids, eq(saleVoidItems.saleVoidId, saleVoids.id))
-            .innerJoin(sales, eq(saleVoidItems.saleId, sales.id))
-            .where(eq(saleVoidItems.saleId, id))
-            .orderBy(desc(saleVoidItems.createdAt)),
-          db
-            .select({
-              id: mentoringRecords.id,
-              mentoringNumber: mentoringRecords.mentoringNumber,
-              productNameSnapshot: mentoringRecords.productNameSnapshot,
-              durationMonthsSnapshot: mentoringRecords.durationMonthsSnapshot,
-              startDate: mentoringRecords.startDate,
-              endDate: mentoringRecords.endDate,
-              status: mentoringRecords.status,
-            })
-            .from(mentoringRecords)
-            .where(eq(mentoringRecords.saleId, id)),
-          sale.createdBy
-            ? db
-                .select({ name: users.name })
-                .from(users)
-                .where(eq(users.id, sale.createdBy))
-                .limit(1)
-            : Promise.resolve([]),
-          sale.voidedBy
-            ? db
-                .select({ name: users.name })
-                .from(users)
-                .where(eq(users.id, sale.voidedBy))
-                .limit(1)
-            : Promise.resolve([]),
-          db
-            .select({
-              token: reviewTokens.token,
-              status: reviewTokens.status,
-              expiresAt: reviewTokens.expiresAt,
-              submittedAt: reviewTokens.submittedAt,
-            })
-            .from(reviewTokens)
-            .where(eq(reviewTokens.saleId, id))
-            .limit(1),
-          db
-            .select({ productId: cmsProductReviews.productId })
-            .from(cmsProductReviews)
-            .where(eq(cmsProductReviews.saleId, id)),
-        ]);
+      const [
+        batchRows,
+        voidRows,
+        mentoringRows,
+        creatorRows,
+        voidActorRows,
+        tokenRows,
+        reviewRows,
+      ] = await Promise.all([
+        itemIds.length > 0
+          ? db
+              .select({
+                saleItemId: saleItemBatches.saleItemId,
+                batchId: saleItemBatches.batchId,
+                batchCode: productBatches.batchCode,
+                qty: saleItemBatches.qty,
+                unitCost: saleItemBatches.unitCost,
+                totalCost: saleItemBatches.totalCost,
+              })
+              .from(saleItemBatches)
+              .innerJoin(productBatches, eq(saleItemBatches.batchId, productBatches.id))
+              .where(inArray(saleItemBatches.saleItemId, itemIds))
+          : Promise.resolve([]),
+        db
+          .select({
+            item: saleVoidItems,
+            header: saleVoids,
+            sale: sales,
+          })
+          .from(saleVoidItems)
+          .innerJoin(saleVoids, eq(saleVoidItems.saleVoidId, saleVoids.id))
+          .innerJoin(sales, eq(saleVoidItems.saleId, sales.id))
+          .where(eq(saleVoidItems.saleId, id))
+          .orderBy(desc(saleVoidItems.createdAt)),
+        db
+          .select({
+            id: mentoringRecords.id,
+            mentoringNumber: mentoringRecords.mentoringNumber,
+            productNameSnapshot: mentoringRecords.productNameSnapshot,
+            durationMonthsSnapshot: mentoringRecords.durationMonthsSnapshot,
+            startDate: mentoringRecords.startDate,
+            endDate: mentoringRecords.endDate,
+            status: mentoringRecords.status,
+          })
+          .from(mentoringRecords)
+          .where(eq(mentoringRecords.saleId, id)),
+        sale.createdBy
+          ? db.select({ name: users.name }).from(users).where(eq(users.id, sale.createdBy)).limit(1)
+          : Promise.resolve([]),
+        sale.voidedBy
+          ? db.select({ name: users.name }).from(users).where(eq(users.id, sale.voidedBy)).limit(1)
+          : Promise.resolve([]),
+        db
+          .select({
+            token: reviewTokens.token,
+            status: reviewTokens.status,
+            expiresAt: reviewTokens.expiresAt,
+            submittedAt: reviewTokens.submittedAt,
+          })
+          .from(reviewTokens)
+          .where(eq(reviewTokens.saleId, id))
+          .limit(1),
+        db
+          .select({ productId: cmsProductReviews.productId })
+          .from(cmsProductReviews)
+          .where(eq(cmsProductReviews.saleId, id)),
+      ]);
 
       const activeProductIds = new Set<string>();
       const netQtyByProd = new Map<string, number>();

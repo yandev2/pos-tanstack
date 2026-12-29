@@ -264,8 +264,7 @@ function AdminRolePermissionPage() {
   const savedRolePerms = rolesQuery.data?.matrix[selectedRole] ?? [];
   const hasUnsavedPermissionChanges =
     !isLockedRole &&
-    (draftPerms.size !== savedRolePerms.length ||
-      savedRolePerms.some((p) => !draftPerms.has(p)));
+    (draftPerms.size !== savedRolePerms.length || savedRolePerms.some((p) => !draftPerms.has(p)));
 
   return (
     <div className="space-y-4">
@@ -381,8 +380,7 @@ function AdminRolePermissionPage() {
               <div className="divide-y divide-border/70 px-5">
                 {Object.entries(groupedCatalog).map(([groupName, groupItems]) => {
                   const groupKeys = groupItems.map((i) => i.key);
-                  const groupAllChecked =
-                    isLockedRole || groupKeys.every((k) => draftPerms.has(k));
+                  const groupAllChecked = isLockedRole || groupKeys.every((k) => draftPerms.has(k));
                   return (
                     <div key={groupName} className="space-y-2.5 py-4">
                       <div className="flex items-center justify-between gap-2">
@@ -692,7 +690,9 @@ function AdminRolePermissionPage() {
           <div className="flex items-center justify-between rounded-lg bg-muted/35 px-3 py-2">
             <div>
               <p className="text-xs font-medium text-foreground">Akun Aktif</p>
-              <p className="text-[11px] text-muted-foreground">Izinkan pengguna ini masuk ke panel</p>
+              <p className="text-[11px] text-muted-foreground">
+                Izinkan pengguna ini masuk ke panel
+              </p>
             </div>
             <Switch checked={userActive} onCheckedChange={setUserActive} />
           </div>

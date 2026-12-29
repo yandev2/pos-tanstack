@@ -618,7 +618,8 @@ function AdminOpnamePage() {
                         {detailTarget.productName}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        SKU <span className="font-medium text-foreground/75">{detailTarget.sku}</span>
+                        SKU{' '}
+                        <span className="font-medium text-foreground/75">{detailTarget.sku}</span>
                       </p>
                     </div>
                     <div className="shrink-0 text-right">

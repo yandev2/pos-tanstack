@@ -105,4 +105,3 @@ export function storefrontPhotoBadgeClass(tone: 'default' | 'warning' | 'danger'
         : 'border-lime-400/30 bg-[#081a0f]/85 text-lime-300',
   );
 }
-
