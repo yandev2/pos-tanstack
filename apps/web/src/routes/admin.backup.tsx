@@ -2,7 +2,16 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Download, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+  Clock,
+  Database,
+  Download,
+  HardDrive,
+  RotateCcw,
+  Save,
+  ShieldAlert,
+  Trash2,
+} from 'lucide-react';
 import {
   PERMISSION,
   USER_ROLE,
@@ -16,11 +25,11 @@ import { FormDialog } from '@/components/shared/form-dialog';
 import { JobProgressCard } from '@/components/shared/job-progress-card';
 import { PageHeader } from '@/components/shared/page-header';
 import { ServerDataTable, type PosTableFeatures } from '@/components/shared/server-data-table';
-import { StatusBadge } from '@/components/shared/status-badge';
 import { TableFilterBar } from '@/components/shared/table-filter-bar';
 import { TableRowActions } from '@/components/shared/table-row-actions';
+import { Switch } from '@/components/ui';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -244,10 +253,13 @@ function AdminBackupPage() {
     });
   }, [archives, backupSearch, backupModeFilter]);
 
+  const totalBackupPages = Math.max(1, Math.ceil(filteredArchives.length / backupPageSize));
+  const safeBackupPage = Math.min(backupPage, totalBackupPages);
+
   const pagedArchives = useMemo(() => {
-    const start = (backupPage - 1) * backupPageSize;
+    const start = (safeBackupPage - 1) * backupPageSize;
     return filteredArchives.slice(start, start + backupPageSize);
-  }, [filteredArchives, backupPage]);
+  }, [filteredArchives, safeBackupPage]);
 
   const backupColumns = useMemo<ColumnDef<PosTableFeatures, BackupArchiveItem, unknown>[]>(
     () => [
@@ -256,11 +268,17 @@ function AdminBackupPage() {
         header: 'Nama Berkas Arsip',
         cell: ({ row }) => (
           <div className="min-w-0">
-            <div className="max-w-[260px] truncate font-mono text-xs font-semibold text-foreground sm:max-w-[320px]">
+            <div className="truncate font-mono text-xs font-semibold text-foreground">
               {row.original.fileName}
             </div>
-            <div className="text-[11px] text-muted-foreground">
-              {new Date(row.original.createdAt).toLocaleString('id-ID')}
+            <div className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
+              {new Date(row.original.createdAt).toLocaleString('id-ID', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
             </div>
           </div>
         ),
@@ -268,12 +286,18 @@ function AdminBackupPage() {
       {
         accessorKey: 'mode',
         header: 'Mode',
-        cell: ({ row }) => (
-          <StatusBadge
-            label={row.original.mode === 'full' ? 'FULL BACKUP' : 'DB ONLY'}
-            tone={row.original.mode === 'full' ? 'info' : 'neutral'}
-          />
-        ),
+        cell: ({ row }) => {
+          const isFull = row.original.mode === 'full';
+          return (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-foreground">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${isFull ? 'bg-info' : 'bg-primary'}`}
+              />
+              {isFull ? 'Full Backup' : 'DB Only'}
+            </span>
+          );
+        },
       },
       {
         accessorKey: 'sizeBytes',
@@ -342,291 +366,293 @@ function AdminBackupPage() {
   }
 
   return (
-    <div className="dms-page-enter space-y-6">
+    <div className="dms-page-enter space-y-5">
       <PageHeader
         title="Backup & Restore Atomik"
-        description="Pencadangan database PostgreSQL & berkas storage, unggah arsip eksternal bertahap, jadwal otomatis WIB, serta pemulihan atomik terproteksi."
+        description="Pencadangan database PostgreSQL & berkas storage, jadwal otomatis WIB, serta pemulihan atomik terproteksi."
+        actions={
+          canManageBackup ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={createBackupMutation.isPending || isJobProcessing}
+                onClick={() => void handleCreateBackup('full')}
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                {createBackupMutation.isPending || isBackupProcessing
+                  ? 'Memproses...'
+                  : 'Full Backup'}
+              </Button>
+              <Button
+                size="sm"
+                disabled={createBackupMutation.isPending || isJobProcessing}
+                onClick={() => void handleCreateBackup('db_only')}
+              >
+                <Database className="h-3.5 w-3.5" />
+                {createBackupMutation.isPending || isBackupProcessing
+                  ? 'Memproses...'
+                  : 'Backup Database'}
+              </Button>
+            </div>
+          ) : undefined
+        }
       />
 
       {feedback ? (
         <AutoAlert type={feedback.type} message={feedback.text} onClose={() => setFeedback(null)} />
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {canManageBackup ? (
-          <div className="space-y-4 lg:col-span-5">
-            <Card>
-              <CardHeader>
-                <CardTitle>Buat Backup Manual Sekarang</CardTitle>
-                <CardDescription>
-                  Menghasilkan arsip ZIP berisi dump SQL PostgreSQL + manifest SHA-256.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-wrap gap-2">
-                <Button
-                  disabled={createBackupMutation.isPending || isJobProcessing}
-                  onClick={() => void handleCreateBackup('db_only')}
-                >
-                  {createBackupMutation.isPending || isBackupProcessing
-                    ? 'Memproses...'
-                    : 'Backup Database (DB Only)'}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={createBackupMutation.isPending || isJobProcessing}
-                  onClick={() => void handleCreateBackup('full')}
-                >
-                  {createBackupMutation.isPending || isBackupProcessing
-                    ? 'Memproses...'
-                    : 'Full Backup (DB + Storage)'}
-                </Button>
-              </CardContent>
-            </Card>
+      {isJobProcessing && jobStatus ? (
+        <JobProgressCard
+          title={
+            isRestoreProcessing
+              ? `Sedang Memproses Restore (${jobStatus.fileName ?? ''})`
+              : 'Sedang Memproses Backup Sistem'
+          }
+          stage={jobStatus.stage || 'Memproses di background queue...'}
+          progress={jobStatus.progress || 15}
+        />
+      ) : null}
 
-            <BackupUploadCard
-              disabled={isJobProcessing}
-              onUploaded={(res) => {
-                void backupsQuery.refetch();
-                setFeedback({
-                  type: 'success',
-                  text: `Arsip eksternal ${res.fileName} (${res.mode === 'full' ? 'Full Backup' : 'DB Only'}, ${formatBytes(res.sizeBytes)}) berhasil diunggah & terverifikasi. Siap di-restore dari daftar arsip.`,
-                });
-              }}
-              onError={(msg) => setFeedback({ type: 'error', text: msg })}
-              onRefreshArchives={() => {
-                void backupsQuery.refetch();
-              }}
-            />
+      {!isJobProcessing &&
+      jobStatus?.status === 'failed' &&
+      jobStatus.error &&
+      dismissedJobErrorAt !== jobStatus.updatedAt ? (
+        <AutoAlert
+          type="error"
+          title={
+            jobStatus.type === 'restore'
+              ? `Restore Atomik Gagal (${jobStatus.fileName ?? 'arsip'})`
+              : 'Pembuatan Backup Gagal'
+          }
+          message={jobStatus.error}
+          durationMs={0}
+          onClose={() => setDismissedJobErrorAt(jobStatus.updatedAt)}
+        />
+      ) : null}
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Jadwal Backup Otomatis</CardTitle>
-                <CardDescription>
-                  Disimpan di tabel <code>system_kv_settings</code> dan dievaluasi setiap 5 menit
-                  (WIB) oleh worker agar berjalan tepat pada hari &amp; jam yang dikonfigurasi.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={(e) => void handleSaveSchedule(e)} className="space-y-3">
-                  <label className="flex items-center gap-2 text-xs font-medium">
-                    <input
-                      type="checkbox"
-                      checked={effectiveSchedule.enabled}
-                      onChange={(e) =>
-                        setScheduleDraft({ ...effectiveSchedule, enabled: e.target.checked })
-                      }
-                    />
-                    Aktifkan Backup Terjadwal Otomatis
-                  </label>
+      {/* Bagian Utama (Full Width): Daftar Arsip Backup */}
+      <div className="space-y-3">
+        <TableFilterBar
+          searchValue={backupSearch}
+          onSearchChange={(val) => {
+            setBackupSearch(val);
+            setBackupPage(1);
+          }}
+          searchPlaceholder="Cari nama berkas arsip backup..."
+          activeFilterCount={(backupSearch.trim() ? 1 : 0) + (backupModeFilter ? 1 : 0)}
+          onReset={() => {
+            setBackupSearch('');
+            setBackupModeFilter('');
+            setBackupPage(1);
+          }}
+          resultSummary={`${String(filteredArchives.length)} dari ${String(archives.length)} arsip`}
+          filterModalTitle="Filter Arsip Backup"
+          filterModalDescription="Saring daftar arsip cadangan berdasarkan mode pencadangan."
+          filterModalCount={backupModeFilter ? 1 : 0}
+          filterModalWidthClassName="max-w-md"
+          onResetModalFilters={() => {
+            setBackupModeFilter('');
+            setBackupPage(1);
+          }}
+          filterModalContent={
+            <div className="space-y-1.5">
+              <Label htmlFor="filter-backup-mode">Mode Backup</Label>
+              <Select
+                id="filter-backup-mode"
+                value={backupModeFilter}
+                onChange={(e) => {
+                  setBackupModeFilter(e.target.value as '' | 'db_only' | 'full');
+                  setBackupPage(1);
+                }}
+              >
+                <option value="">Semua Mode</option>
+                <option value="db_only">Database Only</option>
+                <option value="full">Full Backup</option>
+              </Select>
+            </div>
+          }
+        />
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="bk-freq">Frekuensi</Label>
-                      <Select
-                        id="bk-freq"
-                        value={effectiveSchedule.frequency}
-                        onChange={(e) =>
-                          setScheduleDraft({
-                            ...effectiveSchedule,
-                            frequency: e.target.value as 'daily' | 'weekly',
-                          })
-                        }
-                      >
-                        <option value="daily">Harian</option>
-                        <option value="weekly">Mingguan (Minggu)</option>
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="bk-time">Jam (WIB)</Label>
-                      <TimePicker
-                        id="bk-time"
-                        aria-label="Jam backup otomatis (WIB)"
-                        value={effectiveSchedule.timeWib}
-                        onChange={(nextTime) =>
-                          setScheduleDraft({ ...effectiveSchedule, timeWib: nextTime })
-                        }
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="bk-mode">Mode Arsip</Label>
-                      <Select
-                        id="bk-mode"
-                        value={effectiveSchedule.mode}
-                        onChange={(e) =>
-                          setScheduleDraft({
-                            ...effectiveSchedule,
-                            mode: e.target.value as 'db_only' | 'full',
-                          })
-                        }
-                      >
-                        <option value="db_only">Database Only</option>
-                        <option value="full">Full (DB + Berkas)</option>
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="bk-ret">Retensi (Hari)</Label>
-                      <Input
-                        id="bk-ret"
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={effectiveSchedule.retentionDays}
-                        onChange={(e) =>
-                          setScheduleDraft({
-                            ...effectiveSchedule,
-                            retentionDays: Number(e.target.value) || 14,
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  {effectiveSchedule.enabled ? (
-                    <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                      <div>
-                        Jadwal aktif:{' '}
-                        <span className="font-semibold text-foreground">
-                          {effectiveSchedule.frequency === 'weekly'
-                            ? 'Setiap Minggu'
-                            : 'Setiap Hari'}{' '}
-                          pukul {effectiveSchedule.timeWib} WIB
-                        </span>{' '}
-                        ({effectiveSchedule.mode === 'full' ? 'Full Backup' : 'Database Only'},
-                        retensi {effectiveSchedule.retentionDays} hari).
-                      </div>
-                      {backupsQuery.data?.lastScheduledRun ? (
-                        <div className="mt-1 truncate">
-                          Terakhir jalan otomatis:{' '}
-                          <span className="font-medium text-foreground">
-                            {new Date(backupsQuery.data.lastScheduledRun.executedAt).toLocaleString(
-                              'id-ID',
-                              { timeZone: 'Asia/Jakarta' },
-                            )}{' '}
-                            WIB
-                          </span>{' '}
-                          ({backupsQuery.data.lastScheduledRun.fileName})
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  <Button
-                    type="submit"
-                    size="sm"
-                    className="gap-1.5"
-                    disabled={updateScheduleMutation.isPending}
-                  >
-                    <Save className="h-4 w-4" />
-                    Simpan Jadwal
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
-          </div>
+        {backupsQuery.isError ? (
+          <AutoAlert type="error" message={backupsQuery.error.message} />
         ) : null}
 
-        <Card className={canManageBackup ? 'lg:col-span-7' : 'lg:col-span-12'}>
-          <CardHeader>
-            <CardTitle>Daftar Arsip Backup Tersedia</CardTitle>
-            <CardDescription>
-              Unduh salinan lokal, hapus arsip lama, atau lakukan Restore Atomik.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {isJobProcessing && jobStatus ? (
-              <JobProgressCard
-                title={
-                  isRestoreProcessing
-                    ? `Sedang Memproses Restore (${jobStatus.fileName ?? ''})`
-                    : 'Sedang Memproses Backup Sistem'
-                }
-                stage={jobStatus.stage || 'Memproses di background queue...'}
-                progress={jobStatus.progress || 15}
-              />
-            ) : null}
-            {!isJobProcessing &&
-            jobStatus?.status === 'failed' &&
-            jobStatus.error &&
-            dismissedJobErrorAt !== jobStatus.updatedAt ? (
-              <AutoAlert
-                type="error"
-                title={
-                  jobStatus.type === 'restore'
-                    ? `Restore Atomik Gagal (${jobStatus.fileName ?? 'arsip'})`
-                    : 'Pembuatan Backup Gagal'
-                }
-                message={jobStatus.error}
-                durationMs={0}
-                onClose={() => setDismissedJobErrorAt(jobStatus.updatedAt)}
-              />
-            ) : null}
-            <TableFilterBar
-              searchValue={backupSearch}
-              onSearchChange={(val) => {
-                setBackupSearch(val);
-                setBackupPage(1);
-              }}
-              searchPlaceholder="Cari nama berkas arsip backup..."
-              activeFilterCount={(backupSearch.trim() ? 1 : 0) + (backupModeFilter ? 1 : 0)}
-              onReset={() => {
-                setBackupSearch('');
-                setBackupModeFilter('');
-                setBackupPage(1);
-              }}
-              resultSummary={`${String(filteredArchives.length)} dari ${String(archives.length)} arsip`}
-              filterModalTitle="Filter Arsip Backup"
-              filterModalDescription="Saring daftar arsip cadangan berdasarkan mode pencadangan."
-              filterModalCount={backupModeFilter ? 1 : 0}
-              filterModalWidthClassName="max-w-md"
-              onResetModalFilters={() => {
-                setBackupModeFilter('');
-                setBackupPage(1);
-              }}
-              filterModalContent={
-                <div className="space-y-1.5">
-                  <Label htmlFor="filter-backup-mode">Mode Backup</Label>
-                  <Select
-                    id="filter-backup-mode"
-                    value={backupModeFilter}
-                    onChange={(e) => {
-                      setBackupModeFilter(e.target.value as '' | 'db_only' | 'full');
-                      setBackupPage(1);
-                    }}
-                  >
-                    <option value="">Semua Mode</option>
-                    <option value="db_only">Database Only</option>
-                    <option value="full">Full Backup</option>
-                  </Select>
-                </div>
-              }
-            />
-
-            {backupsQuery.isError ? (
-              <AutoAlert type="error" message={backupsQuery.error.message} />
-            ) : null}
-
-            <ServerDataTable
-              caption="Daftar Arsip Backup Tersedia"
-              columns={backupColumns}
-              data={pagedArchives}
-              isLoading={backupsQuery.isPending}
-              emptyMessage={
-                archives.length === 0
-                  ? 'Belum ada arsip backup tersimpan.'
-                  : 'Tidak ada arsip backup yang sesuai filter.'
-              }
-              page={backupPage}
-              limit={backupPageSize}
-              total={filteredArchives.length}
-              onPageChange={setBackupPage}
-            />
-          </CardContent>
-        </Card>
+        <ServerDataTable
+          caption="Daftar Arsip Backup Tersedia"
+          columns={backupColumns}
+          data={pagedArchives}
+          isLoading={backupsQuery.isPending}
+          emptyMessage={
+            archives.length === 0
+              ? 'Belum ada arsip backup tersimpan.'
+              : 'Tidak ada arsip backup yang sesuai filter.'
+          }
+          page={safeBackupPage}
+          limit={backupPageSize}
+          total={filteredArchives.length}
+          onPageChange={setBackupPage}
+        />
       </div>
+
+      {/* Bagian Bawah (Seimbang 2 Kolom): Jadwal Otomatis & Unggah Arsip Eksternal */}
+      {canManageBackup ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="flex flex-col justify-between overflow-hidden p-0">
+            <form onSubmit={(e) => void handleSaveSchedule(e)} className="flex h-full flex-col">
+              <div className="flex-1 space-y-4 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-primary" />
+                      <h2 className="text-sm font-semibold text-foreground">
+                        Jadwal Backup Otomatis
+                      </h2>
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Worker memeriksa jadwal otomatis setiap 5 menit (WIB) untuk membuat cadangan
+                      rutin tanpa intervensi manual.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={effectiveSchedule.enabled}
+                    onCheckedChange={(next) =>
+                      setScheduleDraft({ ...effectiveSchedule, enabled: next })
+                    }
+                    aria-label="Aktifkan backup terjadwal otomatis"
+                  />
+                </div>
+
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bk-freq">Frekuensi</Label>
+                    <Select
+                      id="bk-freq"
+                      value={effectiveSchedule.frequency}
+                      onChange={(e) =>
+                        setScheduleDraft({
+                          ...effectiveSchedule,
+                          frequency: e.target.value as 'daily' | 'weekly',
+                        })
+                      }
+                    >
+                      <option value="daily">Harian</option>
+                      <option value="weekly">Mingguan (Minggu)</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bk-time">Jam (WIB)</Label>
+                    <TimePicker
+                      id="bk-time"
+                      aria-label="Jam backup otomatis (WIB)"
+                      value={effectiveSchedule.timeWib}
+                      onChange={(nextTime) =>
+                        setScheduleDraft({ ...effectiveSchedule, timeWib: nextTime })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bk-mode">Mode Arsip</Label>
+                    <Select
+                      id="bk-mode"
+                      value={effectiveSchedule.mode}
+                      onChange={(e) =>
+                        setScheduleDraft({
+                          ...effectiveSchedule,
+                          mode: e.target.value as 'db_only' | 'full',
+                        })
+                      }
+                    >
+                      <option value="db_only">Database Only</option>
+                      <option value="full">Full (DB + Berkas)</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bk-ret">Retensi (Hari)</Label>
+                    <Input
+                      id="bk-ret"
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={effectiveSchedule.retentionDays}
+                      onChange={(e) =>
+                        setScheduleDraft({
+                          ...effectiveSchedule,
+                          retentionDays: Number(e.target.value) || 14,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                {effectiveSchedule.enabled ? (
+                  <div className="rounded-lg bg-muted/40 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                    <div>
+                      Aktif:{' '}
+                      <span className="font-medium text-foreground">
+                        {effectiveSchedule.frequency === 'weekly'
+                          ? 'Setiap Minggu'
+                          : 'Setiap Hari'}{' '}
+                        pukul {effectiveSchedule.timeWib} WIB
+                      </span>{' '}
+                      · {effectiveSchedule.mode === 'full' ? 'Full Backup' : 'DB Only'} · retensi{' '}
+                      {effectiveSchedule.retentionDays} hari.
+                    </div>
+                    {backupsQuery.data?.lastScheduledRun ? (
+                      <div className="mt-1 truncate">
+                        Terakhir jalan:{' '}
+                        <span className="font-medium text-foreground">
+                          {new Date(backupsQuery.data.lastScheduledRun.executedAt).toLocaleString(
+                            'id-ID',
+                            { timeZone: 'Asia/Jakarta' },
+                          )}{' '}
+                          WIB
+                        </span>{' '}
+                        ({backupsQuery.data.lastScheduledRun.fileName})
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3">
+                <span className="text-[11px] text-muted-foreground">
+                  Status:{' '}
+                  <strong className="font-medium text-foreground">
+                    {effectiveSchedule.enabled ? 'Aktif' : 'Nonaktif'}
+                  </strong>
+                </span>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={updateScheduleMutation.isPending}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Simpan Jadwal
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          <BackupUploadCard
+            disabled={isJobProcessing}
+            onUploaded={(res) => {
+              void backupsQuery.refetch();
+              setFeedback({
+                type: 'success',
+                text: `Arsip eksternal ${res.fileName} (${res.mode === 'full' ? 'Full Backup' : 'DB Only'}, ${formatBytes(res.sizeBytes)}) berhasil diunggah & terverifikasi. Siap di-restore dari daftar arsip.`,
+              });
+            }}
+            onError={(msg) => setFeedback({ type: 'error', text: msg })}
+            onRefreshArchives={() => {
+              void backupsQuery.refetch();
+            }}
+          />
+        </div>
+      ) : null}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

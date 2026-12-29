@@ -3,11 +3,13 @@ import {
   CMS_MENU_LOCATION,
   CMS_PAGE_MENU_GROUP,
   MAX_HOME_FEATURED_REVIEWS,
+  REVIEW_COMMENT_MAX_LENGTH,
+  REVIEW_COMMENT_MIN_LENGTH,
   REVIEW_DISPLAY_MODE,
   REVIEW_STATUS,
 } from '@repo/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import {
   Award,
   CheckCircle2,
@@ -203,13 +205,47 @@ function BannerOverlaySliderField({
   );
 }
 
+const CMS_TABS: readonly CmsTab[] = [
+  'identity',
+  'hero',
+  'banners',
+  'pillars',
+  'engagement',
+  'reviews',
+  'navigation',
+];
+
 export const Route = createFileRoute('/admin/cms')({
+  validateSearch: (search: Record<string, unknown>): { tab?: CmsTab } => {
+    const raw = typeof search['tab'] === 'string' ? search['tab'] : undefined;
+    if (raw && (CMS_TABS as readonly string[]).includes(raw)) {
+      return { tab: raw as CmsTab };
+    }
+    return {};
+  },
   component: AdminCmsPage,
 });
 
 function AdminCmsPage() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<CmsTab>('identity');
+  const navigate = useNavigate();
+  const routeSearch = Route.useSearch();
+  const [activeTab, setActiveTab] = useState<CmsTab>(routeSearch.tab ?? 'identity');
+
+  useEffect(() => {
+    if (routeSearch.tab) {
+      setActiveTab(routeSearch.tab);
+    }
+  }, [routeSearch.tab]);
+
+  const handleTabChange = (nextTab: CmsTab) => {
+    setActiveTab(nextTab);
+    void navigate({
+      to: '/admin/cms',
+      search: nextTab === 'identity' ? {} : { tab: nextTab },
+      replace: true,
+    });
+  };
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; msg: string } | null>(
     null,
   );
@@ -318,7 +354,7 @@ function AdminCmsPage() {
   const [revDisplayMode, setRevDisplayMode] = useState<'INITIAL' | 'FULL'>('INITIAL');
   const [revRating, setRevRating] = useState(5);
   const [revComment, setRevComment] = useState('');
-  const [revVerified, setRevVerified] = useState(true);
+  const [revVerified, setRevVerified] = useState(false);
   const [revStatus, setRevStatus] = useState<'PENDING' | 'APPROVED' | 'HIDDEN'>('APPROVED');
   const [deleteTargetReview, setDeleteTargetReview] = useState<CmsReviewRow | null>(null);
   const settingsTempUrlsRef = useRef<Set<string>>(new Set());
@@ -647,6 +683,12 @@ function AdminCmsPage() {
     },
   });
 
+  const pendingReviewsCountQuery = useQuery({
+    queryKey: ['admin-pending-reviews-count'],
+    staleTime: 30_000,
+    queryFn: () => apiFetch<{ pendingCount: number }>('/api/cms/reviews/pending-count'),
+  });
+
   const createReviewMutation = useMutation({
     mutationFn: () =>
       apiFetch('/api/cms/reviews', {
@@ -666,6 +708,8 @@ function AdminCmsPage() {
       setReviewModalOpen(false);
       setFeedback({ tone: 'success', msg: 'Ulasan produk berhasil ditambahkan.' });
       await queryClient.invalidateQueries({ queryKey: ['cms-reviews'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-pending-reviews-count'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       await queryClient.invalidateQueries({ queryKey: ['public-products'] });
       await queryClient.invalidateQueries({ queryKey: ['public-home'] });
     },
@@ -690,6 +734,8 @@ function AdminCmsPage() {
       });
       await queryClient.invalidateQueries({ queryKey: ['cms-reviews'] });
       await queryClient.invalidateQueries({ queryKey: ['cms-reviews-home'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-pending-reviews-count'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       await queryClient.invalidateQueries({ queryKey: ['public-products'] });
       await queryClient.invalidateQueries({ queryKey: ['public-home'] });
     },
@@ -716,6 +762,8 @@ function AdminCmsPage() {
       });
       await queryClient.invalidateQueries({ queryKey: ['cms-reviews'] });
       await queryClient.invalidateQueries({ queryKey: ['cms-reviews-home'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-pending-reviews-count'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       await queryClient.invalidateQueries({ queryKey: ['public-home'] });
     },
     onError: (err) => {
@@ -736,6 +784,8 @@ function AdminCmsPage() {
       setFeedback({ tone: 'success', msg: 'Ulasan produk telah dihapus.' });
       await queryClient.invalidateQueries({ queryKey: ['cms-reviews'] });
       await queryClient.invalidateQueries({ queryKey: ['cms-reviews-home'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-pending-reviews-count'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       await queryClient.invalidateQueries({ queryKey: ['public-products'] });
       await queryClient.invalidateQueries({ queryKey: ['public-home'] });
     },
@@ -755,7 +805,7 @@ function AdminCmsPage() {
     setRevDisplayMode('INITIAL');
     setRevRating(5);
     setRevComment('');
-    setRevVerified(true);
+    setRevVerified(false);
     setRevStatus('APPROVED');
     setReviewModalOpen(true);
   };
@@ -851,7 +901,9 @@ function AdminCmsPage() {
   const pages = pagesQuery.data?.items ?? [];
   const reviews = reviewsQuery.data?.items ?? [];
   const homeFeaturedReviews = homeReviewsQuery.data?.items ?? [];
-  const pendingReviewCount = reviews.filter((r) => r.status === REVIEW_STATUS.Pending).length;
+  const pendingReviewCount =
+    pendingReviewsCountQuery.data?.pendingCount ??
+    reviews.filter((r) => r.status === REVIEW_STATUS.Pending).length;
 
   const previewHeroImg = heroBackgroundImageUrl || heroImageUrl;
 
@@ -872,7 +924,7 @@ function AdminCmsPage() {
 
       <SegmentedTabs
         value={activeTab}
-        onChange={setActiveTab}
+        onChange={handleTabChange}
         ariaLabel="Navigasi Pengaturan CMS Etalase"
         items={[
           { id: 'identity', label: 'Identitas', icon: Globe },
@@ -907,254 +959,324 @@ function AdminCmsPage() {
 
       {/* Tab 1: Identitas, WhatsApp & Sosmed */}
       {activeTab === 'identity' ? (
-        <Card className="p-4">
-          <form onSubmit={handleSaveSettings} className="space-y-4">
-            <h2 className="text-sm font-semibold text-foreground">
-              Identitas Toko, WhatsApp &amp; Sosial Media
-            </h2>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="space-y-1">
-                <Label htmlFor="cms-site-name">Nama Toko / Etalase</Label>
-                <Input
-                  id="cms-site-name"
-                  required
-                  value={siteName}
-                  onChange={(e) => setSiteName(e.target.value)}
-                />
+        <Card className="overflow-hidden p-0">
+          <form onSubmit={handleSaveSettings}>
+            <div className="divide-y divide-border">
+              {/* Section 1: Profil & Branding */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">Profil &amp; Branding</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Identitas utama toko yang tampil pada header, halaman beranda, dan footer
+                    etalase publik.
+                  </p>
+                </div>
+                <div className="space-y-4 lg:col-span-8">
+                  <ImageUploader
+                    label="Logo Toko"
+                    variant="logo"
+                    uploadEndpoint="/api/cms/upload"
+                    deleteEndpoint="/api/cms/media"
+                    folder="branding"
+                    value={logoUrl}
+                    onChange={setLogoUrl}
+                    onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
+                    onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
+                    uploadButtonLabel="Ganti Logo"
+                    emptyStateLabel="Unggah Logo"
+                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cms-site-name">Nama Toko / Etalase</Label>
+                      <Input
+                        id="cms-site-name"
+                        required
+                        value={siteName}
+                        onChange={(e) => setSiteName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cms-tagline">Tagline Singkat</Label>
+                      <Input
+                        id="cms-tagline"
+                        value={tagline}
+                        onChange={(e) => setTagline(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cms-copyright">Teks Copyright Footer</Label>
+                    <Input
+                      id="cms-copyright"
+                      value={copyrightText}
+                      onChange={(e) => setCopyrightText(e.target.value)}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="cms-tagline">Tagline Singkat</Label>
-                <Input
-                  id="cms-tagline"
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                />
+
+              {/* Section 2: Kontak & Operasional */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Kontak &amp; Operasional
+                  </h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Nomor WhatsApp dipakai otomatis untuk tombol pemesanan katalog publik dan
+                    konsultasi pelanggan.
+                  </p>
+                </div>
+                <div className="space-y-4 lg:col-span-8">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cms-wa">Nomor WhatsApp Admin</Label>
+                      <Input
+                        id="cms-wa"
+                        required
+                        placeholder="62811xxxxxxxx"
+                        value={whatsappAdmin}
+                        onChange={(e) => setWhatsappAdmin(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cms-email">Email Toko</Label>
+                      <Input
+                        id="cms-email"
+                        type="email"
+                        placeholder="admin@toko.id"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cms-hours">Jam Operasional</Label>
+                    <Input
+                      id="cms-hours"
+                      placeholder="Senin - Sabtu, 08:00 - 17:00 WIB"
+                      value={openingHours}
+                      onChange={(e) => setOpeningHours(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cms-address">Alamat Toko Lengkap</Label>
+                    <Input
+                      id="cms-address"
+                      value={storeAddress}
+                      onChange={(e) => setStoreAddress(e.target.value)}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="cms-wa">Nomor WhatsApp Admin (Order Web)</Label>
-                <Input
-                  id="cms-wa"
-                  required
-                  placeholder="62811xxxxxxxx"
-                  value={whatsappAdmin}
-                  onChange={(e) => setWhatsappAdmin(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="cms-email">Email Toko</Label>
-                <Input
-                  id="cms-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="cms-hours">Jam Operasional</Label>
-                <Input
-                  id="cms-hours"
-                  placeholder="Senin - Sabtu, 08:00 - 17:00 WIB"
-                  value={openingHours}
-                  onChange={(e) => setOpeningHours(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="cms-copyright">Teks Copyright Footer</Label>
-                <Input
-                  id="cms-copyright"
-                  value={copyrightText}
-                  onChange={(e) => setCopyrightText(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1 md:col-span-2">
-                <Label htmlFor="cms-address">Alamat Toko Lengkap</Label>
-                <Input
-                  id="cms-address"
-                  value={storeAddress}
-                  onChange={(e) => setStoreAddress(e.target.value)}
-                />
-              </div>
-              <div className="md:col-span-2">
-                <ImageUploader
-                  label="Logo Toko (Maks. 5 MB)"
-                  uploadEndpoint="/api/cms/upload"
-                  deleteEndpoint="/api/cms/media"
-                  folder="branding"
-                  value={logoUrl}
-                  onChange={setLogoUrl}
-                  onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
-                  onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
-                  compact
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>URL YouTube</Label>
-                <Input
-                  placeholder="https://youtube.com/..."
-                  value={youtubeUrl}
-                  onChange={(e) => setYoutubeUrl(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>URL Instagram</Label>
-                <Input
-                  placeholder="https://instagram.com/..."
-                  value={instagramUrl}
-                  onChange={(e) => setInstagramUrl(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>URL Facebook</Label>
-                <Input
-                  placeholder="https://facebook.com/..."
-                  value={facebookUrl}
-                  onChange={(e) => setFacebookUrl(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>URL TikTok</Label>
-                <Input
-                  placeholder="https://tiktok.com/..."
-                  value={tiktokUrl}
-                  onChange={(e) => setTiktokUrl(e.target.value)}
-                />
+
+              {/* Section 3: Sosial Media */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">Sosial Media</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Tautan kanal resmi toko di footer website. Kosongkan bila tidak digunakan.
+                  </p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 lg:col-span-8">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cms-yt">YouTube</Label>
+                    <Input
+                      id="cms-yt"
+                      placeholder="https://youtube.com/..."
+                      value={youtubeUrl}
+                      onChange={(e) => setYoutubeUrl(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cms-ig">Instagram</Label>
+                    <Input
+                      id="cms-ig"
+                      placeholder="https://instagram.com/..."
+                      value={instagramUrl}
+                      onChange={(e) => setInstagramUrl(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cms-fb">Facebook</Label>
+                    <Input
+                      id="cms-fb"
+                      placeholder="https://facebook.com/..."
+                      value={facebookUrl}
+                      onChange={(e) => setFacebookUrl(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cms-tt">TikTok</Label>
+                    <Input
+                      id="cms-tt"
+                      placeholder="https://tiktok.com/..."
+                      value={tiktokUrl}
+                      onChange={(e) => setTiktokUrl(e.target.value)}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
-            <Button type="submit" size="sm" disabled={saveSettingsMutation.isPending}>
-              {saveSettingsMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan CMS'}
-            </Button>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/25 px-5 py-3.5 sm:px-6">
+              <p className="text-[11px] text-muted-foreground">
+                Perubahan langsung disinkronkan ke etalase publik dan identitas nota.
+              </p>
+              <Button type="submit" size="sm" disabled={saveSettingsMutation.isPending}>
+                {saveSettingsMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan'}
+              </Button>
+            </div>
           </form>
         </Card>
       ) : null}
 
       {/* Tab 2: Hero & Heading Beranda */}
       {activeTab === 'hero' ? (
-        <Card className="p-4">
-          <form onSubmit={handleSaveSettings} className="space-y-5">
-            <div className="space-y-3">
-              <h2 className="text-sm font-semibold text-foreground">Hero Banner Beranda</h2>
-              {previewHeroImg ? (
-                <div className="relative overflow-hidden rounded-lg border border-border">
-                  <img
-                    src={resolveApiUrl(previewHeroImg)}
-                    alt="Preview Hero"
-                    className="h-40 w-full object-cover"
-                  />
-                  <div
-                    className="absolute inset-0 flex flex-col justify-end p-4"
-                    style={{
-                      background: buildBannerOverlayGradient(heroOverlayOpacity),
-                    }}
-                  >
-                    {heroBadge ? (
-                      <span className="mb-1 inline-block w-fit rounded bg-lime-500/20 px-2 py-0.5 text-[10px] font-semibold text-lime-200">
-                        {heroBadge}
-                      </span>
-                    ) : null}
-                    <p className="line-clamp-1 text-sm font-bold text-white">
-                      {heroTitle || 'Judul Utama Hero'}
-                    </p>
-                    <p className="line-clamp-1 text-[11px] text-emerald-100/85">
-                      {heroSubtitle || 'Subjudul Hero'}
-                    </p>
+        <Card className="overflow-hidden p-0">
+          <form onSubmit={handleSaveSettings}>
+            <div className="divide-y divide-border">
+              {/* Hero Banner */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">Hero Banner Beranda</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Atur judul utama, gambar latar, dan kepekatan overlay pada bagian pembuka
+                    halaman depan.
+                  </p>
+                </div>
+                <div className="space-y-4 lg:col-span-8">
+                  {previewHeroImg ? (
+                    <div className="relative overflow-hidden rounded-lg border border-border">
+                      <img
+                        src={resolveApiUrl(previewHeroImg)}
+                        alt="Preview Hero"
+                        className="h-40 w-full object-cover"
+                      />
+                      <div
+                        className="absolute inset-0 flex flex-col justify-end p-4"
+                        style={{
+                          background: buildBannerOverlayGradient(heroOverlayOpacity),
+                        }}
+                      >
+                        {heroBadge ? (
+                          <span className="mb-1 inline-block w-fit rounded bg-lime-500/20 px-2 py-0.5 text-[10px] font-semibold text-lime-200">
+                            {heroBadge}
+                          </span>
+                        ) : null}
+                        <p className="line-clamp-1 text-sm font-bold text-white">
+                          {heroTitle || 'Judul Utama Hero'}
+                        </p>
+                        <p className="line-clamp-1 text-[11px] text-emerald-100/85">
+                          {heroSubtitle || 'Subjudul Hero'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Badge Hero</Label>
+                      <Input
+                        value={heroBadge}
+                        onChange={(e) => setHeroBadge(e.target.value)}
+                        placeholder="Bibit Sawit Terukur Umur & Pupuk Resmi"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Teks Kartu Melayang</Label>
+                      <Input
+                        value={heroFloatingText}
+                        onChange={(e) => setHeroFloatingText(e.target.value)}
+                        placeholder="Stok Real-Time Terukur Batch"
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>Judul Utama Hero</Label>
+                      <Input
+                        required
+                        value={heroTitle}
+                        onChange={(e) => setHeroTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>Subjudul Hero</Label>
+                      <Input
+                        value={heroSubtitle}
+                        onChange={(e) => setHeroSubtitle(e.target.value)}
+                      />
+                    </div>
+                    <ImageUploader
+                      label="Gambar Hero Utama (Visual)"
+                      uploadEndpoint="/api/cms/upload"
+                      deleteEndpoint="/api/cms/media"
+                      folder="hero"
+                      value={heroImageUrl}
+                      onChange={setHeroImageUrl}
+                      onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
+                      onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
+                    />
+                    <ImageUploader
+                      label="Gambar Latar Penuh Hero"
+                      helperText="Menjadi latar penuh Hero dengan efek overlay gelap."
+                      uploadEndpoint="/api/cms/upload"
+                      deleteEndpoint="/api/cms/media"
+                      folder="hero-bg"
+                      value={heroBackgroundImageUrl}
+                      onChange={setHeroBackgroundImageUrl}
+                      onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
+                      onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
+                    />
+                    <BannerOverlaySliderField
+                      label="Kepekatan Overlay Banner"
+                      value={heroOverlayOpacity}
+                      onChange={setHeroOverlayOpacity}
+                      ariaLabel="Kepekatan overlay warna banner beranda"
+                    />
+                    <div className="space-y-1.5">
+                      <Label>URL Video Profil</Label>
+                      <Input
+                        placeholder="https://youtube.com/watch?v=..."
+                        value={heroProfileVideoUrl}
+                        onChange={(e) => setHeroProfileVideoUrl(e.target.value)}
+                      />
+                    </div>
                   </div>
                 </div>
-              ) : null}
-
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Badge Hero</Label>
-                  <Input
-                    value={heroBadge}
-                    onChange={(e) => setHeroBadge(e.target.value)}
-                    placeholder="Bibit Sawit Terukur Umur & Pupuk Resmi"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label>Teks Kartu Melayang Hero</Label>
-                  <Input
-                    value={heroFloatingText}
-                    onChange={(e) => setHeroFloatingText(e.target.value)}
-                    placeholder="Stok Real-Time Terukur Batch"
-                  />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label>Judul Utama Hero</Label>
-                  <Input
-                    required
-                    value={heroTitle}
-                    onChange={(e) => setHeroTitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label>Subjudul Hero</Label>
-                  <Input value={heroSubtitle} onChange={(e) => setHeroSubtitle(e.target.value)} />
-                </div>
-                <ImageUploader
-                  label="Gambar Hero Utama (Visual / Fallback)"
-                  uploadEndpoint="/api/cms/upload"
-                  deleteEndpoint="/api/cms/media"
-                  folder="hero"
-                  value={heroImageUrl}
-                  onChange={setHeroImageUrl}
-                  onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
-                  onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
-                />
-                <ImageUploader
-                  label="Gambar Latar Penuh Hero (Background)"
-                  helperText="Jika diisi, foto ini menjadi latar penuh Hero dengan efek overlay gelap."
-                  uploadEndpoint="/api/cms/upload"
-                  deleteEndpoint="/api/cms/media"
-                  folder="hero-bg"
-                  value={heroBackgroundImageUrl}
-                  onChange={setHeroBackgroundImageUrl}
-                  onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
-                  onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
-                />
-                <BannerOverlaySliderField
-                  label="Kepekatan Overlay Warna Banner Beranda"
-                  value={heroOverlayOpacity}
-                  onChange={setHeroOverlayOpacity}
-                  ariaLabel="Kepekatan overlay warna banner beranda"
-                />
-                <div className="space-y-1">
-                  <Label>URL Video Profil / Halaman Profil (Opsional)</Label>
-                  <Input
-                    placeholder="https://youtube.com/watch?v=..."
-                    value={heroProfileVideoUrl}
-                    onChange={(e) => setHeroProfileVideoUrl(e.target.value)}
-                  />
-                </div>
               </div>
-            </div>
 
-            <div className="space-y-3 border-t border-border pt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Blok Tentang Kami (Profil Beranda)
-              </h3>
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Badge Blok Profil</Label>
-                  <Input
-                    value={aboutBadge}
-                    onChange={(e) => setAboutBadge(e.target.value)}
-                    placeholder="Tentang Kami"
-                  />
+              {/* Blok Tentang Kami */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">Blok Tentang Kami</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Ringkasan profil singkat dan foto showcase yang tampil di samping statistik
+                    beranda.
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <Label>Judul Blok Profil</Label>
-                  <Input value={aboutTitle} onChange={(e) => setAboutTitle(e.target.value)} />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label>Deskripsi Singkat Blok Profil</Label>
-                  <Input
-                    value={aboutDescription}
-                    onChange={(e) => setAboutDescription(e.target.value)}
-                  />
-                </div>
-                <div className="md:col-span-2">
+                <div className="space-y-4 lg:col-span-8">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Badge Profil</Label>
+                      <Input
+                        value={aboutBadge}
+                        onChange={(e) => setAboutBadge(e.target.value)}
+                        placeholder="Tentang Kami"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Judul Profil</Label>
+                      <Input value={aboutTitle} onChange={(e) => setAboutTitle(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Deskripsi Singkat</Label>
+                    <Input
+                      value={aboutDescription}
+                      onChange={(e) => setAboutDescription(e.target.value)}
+                    />
+                  </div>
                   <ImageUploader
-                    label="Foto Showcase Profil Beranda (Sebelah Statistik 2x2)"
+                    label="Foto Showcase Profil Beranda"
                     uploadEndpoint="/api/cms/upload"
                     deleteEndpoint="/api/cms/media"
                     folder="about"
@@ -1165,215 +1287,257 @@ function AdminCmsPage() {
                   />
                 </div>
               </div>
-            </div>
 
-            <div className="space-y-3 border-t border-border pt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Heading Section Beranda
-              </h3>
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Badge Section Keunggulan</Label>
-                  <Input
-                    value={advantagesBadge}
-                    onChange={(e) => setAdvantagesBadge(e.target.value)}
-                  />
+              {/* Heading Section Beranda */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">Heading Section Beranda</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Label badge, judul, dan subjudul untuk bagian Keunggulan, Produk Unggulan,
+                    Testimoni, dan FAQ.
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <Label>Judul Section Keunggulan</Label>
-                  <Input
-                    value={advantagesTitle}
-                    onChange={(e) => setAdvantagesTitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label>Subjudul Keunggulan</Label>
-                  <Input
-                    value={advantagesSubtitle}
-                    onChange={(e) => setAdvantagesSubtitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label>Badge Produk Unggulan</Label>
-                  <Input value={featuredBadge} onChange={(e) => setFeaturedBadge(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Judul Produk Unggulan</Label>
-                  <Input value={featuredTitle} onChange={(e) => setFeaturedTitle(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Badge Testimoni</Label>
-                  <Input
-                    value={testimonialsBadge}
-                    onChange={(e) => setTestimonialsBadge(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label>Judul Testimoni</Label>
-                  <Input
-                    value={testimonialsTitle}
-                    onChange={(e) => setTestimonialsTitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label>Subjudul Testimoni</Label>
-                  <Input
-                    value={testimonialsSubtitle}
-                    onChange={(e) => setTestimonialsSubtitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label>Badge Section FAQ</Label>
-                  <Input value={faqBadge} onChange={(e) => setFaqBadge(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Judul Section FAQ</Label>
-                  <Input value={faqTitle} onChange={(e) => setFaqTitle(e.target.value)} />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label>Subjudul Section FAQ</Label>
-                  <Input value={faqSubtitle} onChange={(e) => setFaqSubtitle(e.target.value)} />
+                <div className="space-y-5 lg:col-span-8">
+                  <div className="grid gap-3.5 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Badge Keunggulan</Label>
+                      <Input
+                        value={advantagesBadge}
+                        onChange={(e) => setAdvantagesBadge(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Judul Keunggulan</Label>
+                      <Input
+                        value={advantagesTitle}
+                        onChange={(e) => setAdvantagesTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>Subjudul Keunggulan</Label>
+                      <Input
+                        value={advantagesSubtitle}
+                        onChange={(e) => setAdvantagesSubtitle(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3.5 border-t border-border/60 pt-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Badge Produk Unggulan</Label>
+                      <Input
+                        value={featuredBadge}
+                        onChange={(e) => setFeaturedBadge(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Judul Produk Unggulan</Label>
+                      <Input
+                        value={featuredTitle}
+                        onChange={(e) => setFeaturedTitle(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3.5 border-t border-border/60 pt-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Badge Testimoni</Label>
+                      <Input
+                        value={testimonialsBadge}
+                        onChange={(e) => setTestimonialsBadge(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Judul Testimoni</Label>
+                      <Input
+                        value={testimonialsTitle}
+                        onChange={(e) => setTestimonialsTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>Subjudul Testimoni</Label>
+                      <Input
+                        value={testimonialsSubtitle}
+                        onChange={(e) => setTestimonialsSubtitle(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3.5 border-t border-border/60 pt-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Badge FAQ</Label>
+                      <Input value={faqBadge} onChange={(e) => setFaqBadge(e.target.value)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Judul FAQ</Label>
+                      <Input value={faqTitle} onChange={(e) => setFaqTitle(e.target.value)} />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>Subjudul FAQ</Label>
+                      <Input value={faqSubtitle} onChange={(e) => setFaqSubtitle(e.target.value)} />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <Button type="submit" size="sm" disabled={saveSettingsMutation.isPending}>
-              {saveSettingsMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan CMS'}
-            </Button>
+            <div className="flex items-center justify-end border-t border-border bg-muted/25 px-5 py-3.5 sm:px-6">
+              <Button type="submit" size="sm" disabled={saveSettingsMutation.isPending}>
+                {saveSettingsMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan'}
+              </Button>
+            </div>
           </form>
         </Card>
       ) : null}
 
       {/* Tab 3: Banner Katalog & CTA Bawah */}
       {activeTab === 'banners' ? (
-        <Card className="p-4">
-          <form onSubmit={handleSaveSettings} className="space-y-5">
-            <div className="space-y-3">
-              <h2 className="text-sm font-semibold text-foreground">Banner Halaman Katalog</h2>
-              {catalogBannerImageUrl ? (
-                <div className="relative overflow-hidden rounded-lg border border-border bg-[#0d2616]">
-                  <img
-                    src={resolveApiUrl(catalogBannerImageUrl)}
-                    alt="Preview Banner Katalog"
-                    className="h-32 w-full object-cover"
-                  />
-                  <div
-                    className="absolute inset-0 flex flex-col justify-center p-4"
-                    style={{
-                      background: buildBannerOverlayGradient(catalogBannerOverlayOpacity),
-                    }}
-                  >
-                    <p className="line-clamp-1 text-sm font-bold text-white">
-                      {catalogBannerTitle || 'Katalog Bibit Sawit & Pupuk Resmi'}
-                    </p>
-                    <p className="line-clamp-1 text-[11px] text-emerald-100/85">
-                      {catalogBannerSubtitle ||
-                        'Cek ketersediaan stok live dan kirim rincian pesanan langsung via WhatsApp Admin.'}
-                    </p>
+        <Card className="overflow-hidden p-0">
+          <form onSubmit={handleSaveSettings}>
+            <div className="divide-y divide-border">
+              {/* Banner Halaman Katalog */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">Banner Halaman Katalog</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Header visual yang muncul di bagian atas halaman katalog produk.
+                  </p>
+                </div>
+                <div className="space-y-4 lg:col-span-8">
+                  {catalogBannerImageUrl ? (
+                    <div className="relative overflow-hidden rounded-lg border border-border bg-[#0d2616]">
+                      <img
+                        src={resolveApiUrl(catalogBannerImageUrl)}
+                        alt="Preview Banner Katalog"
+                        className="h-32 w-full object-cover"
+                      />
+                      <div
+                        className="absolute inset-0 flex flex-col justify-center p-4"
+                        style={{
+                          background: buildBannerOverlayGradient(catalogBannerOverlayOpacity),
+                        }}
+                      >
+                        <p className="line-clamp-1 text-sm font-bold text-white">
+                          {catalogBannerTitle || 'Katalog Bibit Sawit & Pupuk Resmi'}
+                        </p>
+                        <p className="line-clamp-1 text-[11px] text-emerald-100/85">
+                          {catalogBannerSubtitle ||
+                            'Cek ketersediaan stok live dan kirim rincian pesanan langsung via WhatsApp Admin.'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Judul Banner Katalog</Label>
+                      <Input
+                        value={catalogBannerTitle}
+                        onChange={(e) => setCatalogBannerTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Subjudul Banner Katalog</Label>
+                      <Input
+                        value={catalogBannerSubtitle}
+                        onChange={(e) => setCatalogBannerSubtitle(e.target.value)}
+                      />
+                    </div>
+                    <ImageUploader
+                      label="Gambar Banner Katalog"
+                      uploadEndpoint="/api/cms/upload"
+                      deleteEndpoint="/api/cms/media"
+                      folder="banners"
+                      value={catalogBannerImageUrl}
+                      onChange={setCatalogBannerImageUrl}
+                      onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
+                      onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
+                    />
+                    <BannerOverlaySliderField
+                      label="Kepekatan Overlay Banner"
+                      value={catalogBannerOverlayOpacity}
+                      onChange={setCatalogBannerOverlayOpacity}
+                      ariaLabel="Kepekatan overlay warna banner katalog"
+                    />
                   </div>
                 </div>
-              ) : null}
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Judul Banner Katalog</Label>
-                  <Input
-                    value={catalogBannerTitle}
-                    onChange={(e) => setCatalogBannerTitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label>Subjudul Banner Katalog</Label>
-                  <Input
-                    value={catalogBannerSubtitle}
-                    onChange={(e) => setCatalogBannerSubtitle(e.target.value)}
-                  />
-                </div>
-                <ImageUploader
-                  label="Gambar Banner Katalog"
-                  uploadEndpoint="/api/cms/upload"
-                  deleteEndpoint="/api/cms/media"
-                  folder="banners"
-                  value={catalogBannerImageUrl}
-                  onChange={setCatalogBannerImageUrl}
-                  onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
-                  onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
-                />
-                <BannerOverlaySliderField
-                  label="Kepekatan Overlay Warna Banner Katalog"
-                  value={catalogBannerOverlayOpacity}
-                  onChange={setCatalogBannerOverlayOpacity}
-                  ariaLabel="Kepekatan overlay warna banner katalog"
-                />
               </div>
-            </div>
 
-            <div className="space-y-3 border-t border-border pt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Promo Sidebar Katalog
-              </h3>
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Judul Promo Sidebar</Label>
-                  <Input
-                    value={sidebarPromoTitle}
-                    onChange={(e) => setSidebarPromoTitle(e.target.value)}
-                  />
+              {/* Promo Sidebar Katalog */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">Promo Sidebar Katalog</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Kartu promo opsional yang tampil di sidebar kiri halaman katalog.
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <Label>Subjudul Promo Sidebar</Label>
-                  <Input
-                    value={sidebarPromoSubtitle}
-                    onChange={(e) => setSidebarPromoSubtitle(e.target.value)}
+                <div className="grid gap-4 sm:grid-cols-2 lg:col-span-8">
+                  <div className="space-y-1.5">
+                    <Label>Judul Promo</Label>
+                    <Input
+                      value={sidebarPromoTitle}
+                      onChange={(e) => setSidebarPromoTitle(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Subjudul Promo</Label>
+                    <Input
+                      value={sidebarPromoSubtitle}
+                      onChange={(e) => setSidebarPromoSubtitle(e.target.value)}
+                    />
+                  </div>
+                  <ImageUploader
+                    label="Gambar Promo Sidebar"
+                    uploadEndpoint="/api/cms/upload"
+                    deleteEndpoint="/api/cms/media"
+                    folder="banners"
+                    value={sidebarPromoImageUrl}
+                    onChange={setSidebarPromoImageUrl}
+                    onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
+                    onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
                   />
-                </div>
-                <ImageUploader
-                  label="Gambar Promo Sidebar"
-                  uploadEndpoint="/api/cms/upload"
-                  deleteEndpoint="/api/cms/media"
-                  folder="banners"
-                  value={sidebarPromoImageUrl}
-                  onChange={setSidebarPromoImageUrl}
-                  onTrackTempUrl={(url) => settingsTempUrlsRef.current.add(url)}
-                  onUploadError={(msg) => setFeedback({ tone: 'danger', msg })}
-                />
-                <div className="space-y-1">
-                  <Label>Link Tujuan Promo Sidebar</Label>
-                  <Input
-                    placeholder="/produk atau https://..."
-                    value={sidebarPromoUrl}
-                    onChange={(e) => setSidebarPromoUrl(e.target.value)}
-                  />
+                  <div className="space-y-1.5">
+                    <Label>Link Tujuan Promo</Label>
+                    <Input
+                      placeholder="/produk atau https://..."
+                      value={sidebarPromoUrl}
+                      onChange={(e) => setSidebarPromoUrl(e.target.value)}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="space-y-3 border-t border-border pt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                CTA Banner Bawah Beranda
-              </h3>
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Judul CTA Banner Bawah</Label>
-                  <Input
-                    value={bottomCtaTitle}
-                    onChange={(e) => setBottomCtaTitle(e.target.value)}
-                  />
+              {/* CTA Banner Bawah Beranda */}
+              <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8">
+                <div className="space-y-1 lg:col-span-4">
+                  <h2 className="text-sm font-semibold text-foreground">CTA Bawah Beranda</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Banner ajakan konsultasi atau pemesanan di bagian bawah halaman beranda.
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <Label>Label Tombol CTA Bawah</Label>
-                  <Input
-                    value={bottomCtaButtonLabel}
-                    onChange={(e) => setBottomCtaButtonLabel(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label>Subjudul CTA Bawah</Label>
-                  <Input
-                    value={bottomCtaSubtitle}
-                    onChange={(e) => setBottomCtaSubtitle(e.target.value)}
-                  />
-                </div>
-                <div className="md:col-span-2">
+                <div className="space-y-4 lg:col-span-8">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Judul CTA</Label>
+                      <Input
+                        value={bottomCtaTitle}
+                        onChange={(e) => setBottomCtaTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Label Tombol CTA</Label>
+                      <Input
+                        value={bottomCtaButtonLabel}
+                        onChange={(e) => setBottomCtaButtonLabel(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Subjudul CTA</Label>
+                    <Input
+                      value={bottomCtaSubtitle}
+                      onChange={(e) => setBottomCtaSubtitle(e.target.value)}
+                    />
+                  </div>
                   <ImageUploader
                     label="Gambar Latar CTA Bawah"
                     uploadEndpoint="/api/cms/upload"
@@ -1388,9 +1552,11 @@ function AdminCmsPage() {
               </div>
             </div>
 
-            <Button type="submit" size="sm" disabled={saveSettingsMutation.isPending}>
-              {saveSettingsMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan CMS'}
-            </Button>
+            <div className="flex items-center justify-end border-t border-border bg-muted/25 px-5 py-3.5 sm:px-6">
+              <Button type="submit" size="sm" disabled={saveSettingsMutation.isPending}>
+                {saveSettingsMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan'}
+              </Button>
+            </div>
           </form>
         </Card>
       ) : null}
@@ -1889,9 +2055,9 @@ function AdminCmsPage() {
                 </Badge>
               </div>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Ulasan masuk dari tautan nota pembeli (7 hari, 1× pakai) maupun input manual admin.
-                Pilih hingga {MAX_HOME_FEATURED_REVIEWS} ulasan untuk ditampilkan di Testimoni
-                Beranda.
+                Ulasan masuk dari tautan nota pembeli (berlaku 30 hari, 1 ulasan per produk — dapat
+                diperpanjang dari Detail Penjualan) maupun input manual admin. Pilih hingga{' '}
+                {MAX_HOME_FEATURED_REVIEWS} ulasan untuk ditampilkan di Testimoni Beranda.
               </p>
             </div>
             <Button size="sm" onClick={openCreateReviewModal}>
@@ -2601,12 +2767,17 @@ function AdminCmsPage() {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="rev-comment">Komentar Ulasan</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="rev-comment">Komentar Ulasan</Label>
+              <span className="text-[10.5px] tabular-nums text-muted-foreground">
+                {String(revComment.length)} / {String(REVIEW_COMMENT_MAX_LENGTH)}
+              </span>
+            </div>
             <textarea
               id="rev-comment"
               required
-              minLength={3}
-              maxLength={1200}
+              minLength={REVIEW_COMMENT_MIN_LENGTH}
+              maxLength={REVIEW_COMMENT_MAX_LENGTH}
               rows={3}
               placeholder="Tulis ulasan pelanggan mengenai mutu bibit/pupuk dan pelayanan..."
               value={revComment}
@@ -2615,9 +2786,14 @@ function AdminCmsPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <Switch checked={revVerified} onCheckedChange={setRevVerified} />
-            <Label>Tandai sebagai Pembeli Terverifikasi</Label>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Switch checked={revVerified} onCheckedChange={setRevVerified} />
+              <Label>Tandai sebagai Pembeli Terverifikasi</Label>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Aktifkan hanya jika ulasan ini dipindahkan dari pelanggan yang benar-benar bertransaksi.
+            </p>
           </div>
 
           <div className="flex justify-end gap-2 border-t border-border pt-3">

@@ -82,6 +82,7 @@ function createFakeDashboardService(): {
       overAgeBatchCount: 0,
       activeMentoringCount: 1,
       expiringSoonMentoringCount: 0,
+      pendingReviewsCount: null,
     },
     salesTrend: [],
     categoryBreakdown: [],
@@ -136,7 +137,7 @@ describe('@repo/api dashboard summary & RBAC', () => {
     expect(kasirJson.summary.kpis.periodProfit).toBeNull();
     expect(spy).toHaveBeenCalledWith(
       { preset: '7d' },
-      { includeProfit: false, includeMentoring: true },
+      { includeProfit: false, includeMentoring: true, includePendingReviews: false },
     );
 
     const pimpinanRes = await app.request('/api/dashboard/summary?preset=30d', {

@@ -4,12 +4,14 @@ import {
   MENTORING_STATUS,
   PAYMENT_METHOD,
   PRODUCT_TYPE,
+  REVIEW_STATUS,
   SALE_STATUS,
   SUPPLIER_TYPE,
   type DashboardPreset,
   type DashboardSummaryQuery,
 } from '@repo/contracts';
 import {
+  cmsProductReviews,
   inboundEntries,
   mentoringRecords,
   productBatches,
@@ -21,7 +23,7 @@ import {
   stockOpnames,
   type DbClient,
 } from '@repo/db';
-import { and, desc, eq, gt, gte, inArray, lt, lte } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { AppCacheContract } from '../cache/cache-service.js';
 import { fromCentsToDecimal, toCents } from '../common/money.js';
 import { evaluateSeedlingBatchAgeStatus } from '../inventory/batch-engine.js';
@@ -70,6 +72,7 @@ export interface DashboardSummary {
     readonly overAgeBatchCount: number;
     readonly activeMentoringCount: number | null;
     readonly expiringSoonMentoringCount: number | null;
+    readonly pendingReviewsCount: number | null;
   };
   readonly salesTrend: readonly {
     readonly date: string;
@@ -159,6 +162,7 @@ export interface DashboardServiceContract {
     options: {
       readonly includeProfit: boolean;
       readonly includeMentoring?: boolean;
+      readonly includePendingReviews?: boolean;
       readonly now?: Date;
     },
   ): Promise<DashboardSummary>;
@@ -181,6 +185,7 @@ export function createDashboardService(
       const now = options.now ?? new Date();
       const includeProfit = options.includeProfit;
       const includeMentoring = options.includeMentoring ?? false;
+      const includePendingReviews = options.includePendingReviews ?? false;
 
       const window = resolveDashboardDateWindow({
         preset: query.preset ?? DASHBOARD_PRESET.FourteenDays,
@@ -194,7 +199,7 @@ export function createDashboardService(
       let cacheKey: string | null = null;
       if (cache && !options.now) {
         const version = await cache.getVersion(DASHBOARD_CACHE_VERSION_KEY);
-        cacheKey = `pos:dashboard:v${String(version)}:${window.startDate}:${window.endDate}:${productTypeFilter ?? 'ALL'}:${String(includeProfit)}:${String(includeMentoring)}`;
+        cacheKey = `pos:dashboard:v${String(version)}:${window.startDate}:${window.endDate}:${productTypeFilter ?? 'ALL'}:${String(includeProfit)}:${String(includeMentoring)}:${String(includePendingReviews)}`;
         const cached = await cache.getJson<DashboardSummary>(cacheKey);
         if (cached) {
           return {
@@ -215,6 +220,7 @@ export function createDashboardService(
         periodVoidLosses,
         activeMentoringRows,
         recentSalesRows,
+        pendingReviewsRows,
       ] = await Promise.all([
         db
           .select({
@@ -352,6 +358,13 @@ export function createDashboardService(
           .from(sales)
           .orderBy(desc(sales.saleDate), desc(sales.createdAt))
           .limit(6),
+
+        includePendingReviews
+          ? db
+              .select({ count: sql<number>`COUNT(*)::int` })
+              .from(cmsProductReviews)
+              .where(eq(cmsProductReviews.status, REVIEW_STATUS.Pending))
+          : Promise.resolve(null),
       ]);
 
       // 1. Trend & Sales Aggregations
@@ -739,6 +752,8 @@ export function createDashboardService(
           overAgeBatchCount: overAgeBatches.length,
           activeMentoringCount,
           expiringSoonMentoringCount,
+          pendingReviewsCount:
+            pendingReviewsRows !== null ? Number(pendingReviewsRows[0]?.count ?? 0) : null,
         },
         salesTrend,
         categoryBreakdown,

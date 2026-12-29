@@ -12,7 +12,7 @@ import {
   stockMovements,
   type DbClient,
 } from '@repo/db';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, exists, gte, inArray, lte } from 'drizzle-orm';
 import { DomainError } from '../common/errors.js';
 import { fromCentsToDecimal, toCents } from '../common/money.js';
 import { nextDocumentNumber } from '../common/sequence.js';
@@ -31,6 +31,7 @@ export interface InboundListItem {
   readonly inboundDate: string;
   readonly totalAmount: string | null;
   readonly notes: string | null;
+  readonly productIds: readonly string[];
   readonly itemSummary: string;
   readonly totalQty: string;
   readonly createdAt: string;
@@ -39,6 +40,10 @@ export interface InboundListItem {
 export interface InboundServiceContract {
   listInbound(options: {
     readonly includeCost: boolean;
+    readonly supplierType?: string;
+    readonly productId?: string;
+    readonly startDate?: string;
+    readonly endDate?: string;
     readonly limit?: number;
     readonly offset?: number;
   }): Promise<readonly InboundListItem[]>;
@@ -57,9 +62,36 @@ export function createInboundService(db: DbClient): InboundServiceContract {
       const limit = Math.min(200, Math.max(1, options.limit ?? 50));
       const offset = Math.max(0, options.offset ?? 0);
 
+      const conditions = [];
+      if (options.supplierType) {
+        conditions.push(eq(inboundEntries.supplierType, options.supplierType));
+      }
+      if (options.startDate) {
+        conditions.push(gte(inboundEntries.inboundDate, options.startDate));
+      }
+      if (options.endDate) {
+        conditions.push(lte(inboundEntries.inboundDate, options.endDate));
+      }
+      if (options.productId) {
+        conditions.push(
+          exists(
+            db
+              .select({ id: inboundItems.id })
+              .from(inboundItems)
+              .where(
+                and(
+                  eq(inboundItems.inboundId, inboundEntries.id),
+                  eq(inboundItems.productId, options.productId),
+                ),
+              ),
+          ),
+        );
+      }
+
       const entries = await db
         .select()
         .from(inboundEntries)
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(inboundEntries.inboundDate), desc(inboundEntries.createdAt))
         .limit(limit)
         .offset(offset);
@@ -94,6 +126,7 @@ export function createInboundService(db: DbClient): InboundServiceContract {
           inboundDate: entry.inboundDate,
           totalAmount: options.includeCost ? entry.totalAmount : null,
           notes: entry.notes,
+          productIds: Array.from(new Set(entryItems.map((i) => i.productId))),
           itemSummary: summary || '-',
           totalQty: totalQty.toFixed(3),
           createdAt: entry.createdAt.toISOString(),

@@ -8,12 +8,15 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import {
+  CalendarPlus,
   Check,
   Copy,
   ExternalLink,
   Eye,
   MessageCircle,
+  QrCode,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Star,
   TrendingUp,
@@ -21,6 +24,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { FormDialog } from '@/components/shared/form-dialog';
 import { PageHeader } from '@/components/shared/page-header';
+import { ReviewQrCard } from '@/components/shared/review-qr-card';
 import { SegmentedTabs, type SegmentedTabItem } from '@/components/shared/segmented-tabs';
 import { TableFilterBar } from '@/components/shared/table-filter-bar';
 import {
@@ -34,6 +38,7 @@ import {
   StatCard,
 } from '@/components/ui';
 import { ApiClientError, apiFetch } from '@/lib/api-client';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { formatQty, formatRupiah } from '@/lib/format';
 
 interface SaleRow {
@@ -124,6 +129,8 @@ interface SaleDetailResponse {
       readonly status: string;
       readonly expiresAt: string;
       readonly submittedAt: string | null;
+      readonly reviewedProductsCount: number;
+      readonly totalReviewableProductsCount: number;
     } | null;
   };
 }
@@ -158,6 +165,7 @@ function buildReviewWaUrl(
   customerName: string,
   invoiceNumber: string,
   reviewUrl: string,
+  expiresAt: string,
 ): string {
   const digits = phone.replace(/[^0-9]/g, '');
   const normalized = digits.startsWith('0')
@@ -165,8 +173,13 @@ function buildReviewWaUrl(
     : digits.startsWith('62')
       ? digits
       : `62${digits}`;
+  const expDate = new Date(expiresAt).toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
   const text = encodeURIComponent(
-    `Halo ${customerName}, terima kasih telah berbelanja (Nota ${invoiceNumber}). Mohon bantuannya untuk memberikan ulasan produk kami melalui tautan terverifikasi berikut (berlaku 7 hari):\n${reviewUrl}`,
+    `Halo ${customerName}, terima kasih telah berbelanja (Nota ${invoiceNumber}). Mohon bantuannya untuk memberikan ulasan pada produk yang dibeli melalui tautan terverifikasi berikut (berlaku hingga ${expDate}):\n${reviewUrl}`,
   );
   return `https://wa.me/${normalized}?text=${text}`;
 }
@@ -223,6 +236,11 @@ function AdminSalesHistoryPage() {
   const [endDate, setEndDate] = useState('');
   const [detailSaleId, setDetailSaleId] = useState<string | null>(null);
   const [copiedReviewToken, setCopiedReviewToken] = useState<string | null>(null);
+  const [showDetailReviewQr, setShowDetailReviewQr] = useState(false);
+  const [detailReviewAlert, setDetailReviewAlert] = useState<{
+    tone: 'success' | 'danger';
+    msg: string;
+  } | null>(null);
   const [profitModalOpen, setProfitModalOpen] = useState(false);
 
   const [voidTarget, setVoidTarget] = useState<SaleRow | null>(null);
@@ -345,6 +363,44 @@ function AdminSalesHistoryPage() {
       setFeedback({
         tone: 'danger',
         msg: err instanceof ApiClientError ? err.message : 'Gagal memproses void transaksi.',
+      });
+    },
+  });
+
+  const extendReviewTokenMutation = useMutation({
+    mutationFn: (payload: { saleId: string; extraDays: number; regenerateToken?: boolean }) =>
+      apiFetch<{
+        item: {
+          token: string;
+          status: string;
+          expiresAt: string;
+          submittedAt: string | null;
+          reviewedProductsCount: number;
+          totalReviewableProductsCount: number;
+        };
+      }>(`/api/sales/${payload.saleId}/review-token/extend`, {
+        method: 'POST',
+        body: JSON.stringify({
+          extraDays: payload.extraDays,
+          regenerateToken: Boolean(payload.regenerateToken),
+        }),
+      }),
+    onSuccess: async (res, vars) => {
+      setDetailReviewAlert({
+        tone: 'success',
+        msg: vars.regenerateToken
+          ? `Tautan ulasan baru berhasil diterbitkan dan berlaku hingga ${formatDateTimeId(res.item.expiresAt)}.`
+          : `Masa berlaku tautan ulasan diperpanjang +${String(vars.extraDays)} hari hingga ${formatDateTimeId(res.item.expiresAt)}.`,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['admin-sale-detail', vars.saleId] });
+    },
+    onError: (err) => {
+      setDetailReviewAlert({
+        tone: 'danger',
+        msg:
+          err instanceof ApiClientError
+            ? err.message
+            : 'Gagal memperpanjang masa berlaku tautan ulasan.',
       });
     },
   });
@@ -826,7 +882,11 @@ function AdminSalesHistoryPage() {
       <FormDialog
         open={Boolean(detailSaleId)}
         onOpenChange={(open) => {
-          if (!open) setDetailSaleId(null);
+          if (!open) {
+            setDetailSaleId(null);
+            setShowDetailReviewQr(false);
+            setDetailReviewAlert(null);
+          }
         }}
         title={detailQuery.data?.item.sale.invoiceNumber ?? 'Detail Transaksi'}
         description={
@@ -1075,23 +1135,39 @@ function AdminSalesHistoryPage() {
                 </div>
 
                 {/* Tautan Ulasan Pembeli Terverifikasi */}
-                {detail.reviewToken
+                {sale.status !== SALE_STATUS.Void || detail.reviewToken
                   ? (() => {
                       const rt = detail.reviewToken;
                       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-                      const reviewUrl = `${origin}/ulasan/${rt.token}`;
+                      const reviewUrl = rt ? `${origin}/ulasan/${rt.token}` : '';
                       const isExpired =
-                        rt.status === 'EXPIRED' ||
-                        (rt.status === 'ACTIVE' && new Date(rt.expiresAt).getTime() < Date.now());
-                      const effectiveStatus =
-                        rt.status === 'USED'
+                        rt !== null &&
+                        (rt.status === 'EXPIRED' ||
+                          (rt.status === 'ACTIVE' &&
+                            new Date(rt.expiresAt).getTime() < Date.now()));
+                      const allReviewed =
+                        rt !== null &&
+                        rt.totalReviewableProductsCount > 0 &&
+                        rt.reviewedProductsCount >= rt.totalReviewableProductsCount;
+                      const effectiveStatus = !rt
+                        ? 'MISSING'
+                        : rt.status === 'USED' || allReviewed
                           ? 'USED'
-                          : rt.status === 'CANCELLED'
+                          : rt.status === 'CANCELLED' || sale.status === SALE_STATUS.Void
                             ? 'CANCELLED'
                             : isExpired
                               ? 'EXPIRED'
                               : 'ACTIVE';
                       const isUsable = effectiveStatus === 'ACTIVE';
+                      const hasReviewableProducts = rt
+                        ? rt.totalReviewableProductsCount > 0 &&
+                          rt.reviewedProductsCount < rt.totalReviewableProductsCount
+                        : detail.items.some((i) => Number(i.remainingQty) > 0);
+                      const canExtend =
+                        sale.status !== SALE_STATUS.Void &&
+                        effectiveStatus !== 'USED' &&
+                        effectiveStatus !== 'CANCELLED' &&
+                        hasReviewableProducts;
 
                       return (
                         <div className="space-y-2 border-t border-border pt-3">
@@ -1100,77 +1176,208 @@ function AdminSalesHistoryPage() {
                               <Star className="h-3.5 w-3.5 text-warning-fg" />
                               Tautan Ulasan Pembeli Terverifikasi
                             </span>
-                            {effectiveStatus === 'ACTIVE' ? (
-                              <Badge tone="success">Aktif (1× Pakai)</Badge>
-                            ) : effectiveStatus === 'USED' ? (
-                              <Badge tone="info">Sudah Diisi</Badge>
-                            ) : effectiveStatus === 'CANCELLED' ? (
-                              <Badge tone="danger">Dibatalkan (Void)</Badge>
-                            ) : (
-                              <Badge tone="neutral">Kedaluwarsa</Badge>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs">
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate font-mono text-[11px] text-foreground">
-                                /ulasan/{rt.token}
-                              </p>
-                              <p className="text-[10.5px] text-muted-foreground">
-                                {effectiveStatus === 'USED' && rt.submittedAt
-                                  ? `Dikirim pada ${formatDateTimeId(rt.submittedAt)}`
-                                  : `Berlaku hingga ${formatDateTimeId(rt.expiresAt)}`}
-                              </p>
-                            </div>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {rt && rt.totalReviewableProductsCount > 0 ? (
+                                <Badge tone="neutral">
+                                  {String(rt.reviewedProductsCount)} /{' '}
+                                  {String(rt.totalReviewableProductsCount)} produk diulas
+                                </Badge>
+                              ) : null}
+                              {effectiveStatus === 'ACTIVE' ? (
+                                <Badge tone="success">Aktif</Badge>
+                              ) : effectiveStatus === 'USED' ? (
+                                <Badge tone="info">Selesai Diulas</Badge>
+                              ) : effectiveStatus === 'CANCELLED' ? (
+                                <Badge tone="danger">Dibatalkan (Void)</Badge>
+                              ) : effectiveStatus === 'EXPIRED' ? (
+                                <Badge tone="warning">Kedaluwarsa</Badge>
+                              ) : (
+                                <Badge tone="neutral">Belum Dibuat</Badge>
+                              )}
+                            </div>
+                          </div>
+
+                          {detailReviewAlert ? (
+                            <AlertBanner
+                              tone={detailReviewAlert.tone}
+                              message={detailReviewAlert.msg}
+                              onClose={() => setDetailReviewAlert(null)}
+                            />
+                          ) : null}
+
+                          {rt ? (
+                            <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-mono text-[11px] text-foreground">
+                                    /ulasan/{rt.token}
+                                  </p>
+                                  <p className="text-[10.5px] text-muted-foreground">
+                                    {effectiveStatus === 'USED' && rt.submittedAt
+                                      ? `Selesai diulas pada ${formatDateTimeId(rt.submittedAt)}`
+                                      : `Berlaku hingga ${formatDateTimeId(rt.expiresAt)}`}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                      void copyTextToClipboard(reviewUrl).then((ok) => {
+                                        if (ok) {
+                                          setCopiedReviewToken(rt.token);
+                                          window.setTimeout(() => setCopiedReviewToken(null), 2000);
+                                        }
+                                      });
+                                    }}
+                                  >
+                                    {copiedReviewToken === rt.token ? (
+                                      <>
+                                        <Check className="h-3.5 w-3.5 text-success-fg" />
+                                        Tersalin
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3.5 w-3.5" />
+                                        Salin Link
+                                      </>
+                                    )}
+                                  </Button>
+                                  {isUsable ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setShowDetailReviewQr((prev) => !prev)}
+                                      title="Tampilkan atau sembunyikan QR Code ulasan"
+                                    >
+                                      <QrCode className="h-3.5 w-3.5" />
+                                      QR
+                                    </Button>
+                                  ) : null}
+                                  {isUsable && sale.customerPhoneSnapshot ? (
+                                    <a
+                                      href={buildReviewWaUrl(
+                                        sale.customerPhoneSnapshot,
+                                        sale.customerNameSnapshot,
+                                        sale.invoiceNumber,
+                                        reviewUrl,
+                                        rt.expiresAt,
+                                      )}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
+                                    >
+                                      <MessageCircle className="h-3.5 w-3.5" />
+                                      Kirim via WA
+                                    </a>
+                                  ) : null}
+                                  <a
+                                    href={`/ulasan/${rt.token}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex h-8 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                    title="Buka halaman ulasan"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                </div>
+                              </div>
+
+                              {isUsable && showDetailReviewQr ? (
+                                <ReviewQrCard
+                                  reviewUrl={reviewUrl}
+                                  invoiceNumber={sale.invoiceNumber}
+                                  expiresAt={rt.expiresAt}
+                                  size={96}
+                                  compact
+                                />
+                              ) : null}
+
+                              {canExtend ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
+                                  <span className="text-[10.5px] text-muted-foreground">
+                                    Perpanjang masa berlaku atau terbitkan ulang tautan:
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={extendReviewTokenMutation.isPending}
+                                      onClick={() => {
+                                        setDetailReviewAlert(null);
+                                        extendReviewTokenMutation.mutate({
+                                          saleId: sale.id,
+                                          extraDays: 14,
+                                        });
+                                      }}
+                                    >
+                                      <CalendarPlus className="h-3.5 w-3.5" />
+                                      +14 Hari
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={extendReviewTokenMutation.isPending}
+                                      onClick={() => {
+                                        setDetailReviewAlert(null);
+                                        extendReviewTokenMutation.mutate({
+                                          saleId: sale.id,
+                                          extraDays: 30,
+                                        });
+                                      }}
+                                    >
+                                      <CalendarPlus className="h-3.5 w-3.5" />
+                                      +30 Hari
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={extendReviewTokenMutation.isPending}
+                                      onClick={() => {
+                                        setDetailReviewAlert(null);
+                                        extendReviewTokenMutation.mutate({
+                                          saleId: sale.id,
+                                          extraDays: 30,
+                                          regenerateToken: true,
+                                        });
+                                      }}
+                                      title="Buat token URL baru (link lama otomatis tidak berlaku)"
+                                    >
+                                      <RefreshCw className="h-3.5 w-3.5" />
+                                      Buat Link Baru
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : hasReviewableProducts ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs">
+                              <span className="text-muted-foreground">
+                                Nota ini belum memiliki tautan ulasan terverifikasi.
+                              </span>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
+                                disabled={extendReviewTokenMutation.isPending}
                                 onClick={() => {
-                                  void navigator.clipboard.writeText(reviewUrl);
-                                  setCopiedReviewToken(rt.token);
-                                  window.setTimeout(() => setCopiedReviewToken(null), 2000);
+                                  setDetailReviewAlert(null);
+                                  extendReviewTokenMutation.mutate({
+                                    saleId: sale.id,
+                                    extraDays: 30,
+                                  });
                                 }}
                               >
-                                {copiedReviewToken === rt.token ? (
-                                  <>
-                                    <Check className="h-3.5 w-3.5 text-success-fg" />
-                                    Tersalin
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-3.5 w-3.5" />
-                                    Salin Link
-                                  </>
-                                )}
+                                <CalendarPlus className="h-3.5 w-3.5" />
+                                Buat Tautan (30 Hari)
                               </Button>
-                              {isUsable && sale.customerPhoneSnapshot ? (
-                                <a
-                                  href={buildReviewWaUrl(
-                                    sale.customerPhoneSnapshot,
-                                    sale.customerNameSnapshot,
-                                    sale.invoiceNumber,
-                                    reviewUrl,
-                                  )}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" />
-                                  Kirim via WA
-                                </a>
-                              ) : null}
-                              <a
-                                href={`/ulasan/${rt.token}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex h-8 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                title="Buka halaman ulasan"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
                             </div>
-                          </div>
+                          ) : null}
                         </div>
                       );
                     })()
@@ -1303,7 +1510,11 @@ function AdminSalesHistoryPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setDetailSaleId(null)}
+                    onClick={() => {
+                      setDetailSaleId(null);
+                      setShowDetailReviewQr(false);
+                      setDetailReviewAlert(null);
+                    }}
                   >
                     Tutup
                   </Button>

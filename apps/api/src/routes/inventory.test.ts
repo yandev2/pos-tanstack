@@ -12,7 +12,7 @@ import type {
   ProductListItem,
   ProductServiceContract,
 } from '@repo/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApiApp } from '../app.js';
 
 function createRoleAuth(): AuthServiceContract {
@@ -208,5 +208,75 @@ describe('@repo/api products, inbound & opname RBAC', () => {
       body: JSON.stringify({}),
     });
     expect(kasirOpnameRes.status).toBe(403);
+  });
+
+  it('forwards productId, supplierType, and date range filters on GET /api/inventory/inbound', async () => {
+    const listInboundSpy = vi.fn().mockResolvedValue([]);
+    const app = createApiApp({
+      corsAllowedOrigins: ['http://localhost:3100'],
+      authService: createRoleAuth(),
+      inboundService: {
+        listInbound: listInboundSpy,
+        async createStockInbound() {
+          throw new Error('Unused');
+        },
+      },
+    });
+
+    const prodId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const okRes = await app.request(
+      `/api/inventory/inbound?supplierType=EXTERNAL&productId=${prodId}&startDate=2026-12-01&endDate=2026-12-31`,
+      { headers: { cookie: 'pos_session=pimpinan-token' } },
+    );
+    expect(okRes.status).toBe(200);
+    expect(listInboundSpy).toHaveBeenCalledWith({
+      includeCost: true,
+      supplierType: 'EXTERNAL',
+      productId: prodId,
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      limit: 50,
+      offset: 0,
+    });
+
+    const badRes = await app.request('/api/inventory/inbound?productId=not-a-uuid', {
+      headers: { cookie: 'pos_session=pimpinan-token' },
+    });
+    expect(badRes.status).toBe(400);
+  });
+
+  it('forwards reason, productId, and date range filters on GET /api/inventory/opname', async () => {
+    const listOpnamesSpy = vi.fn().mockResolvedValue([]);
+    const app = createApiApp({
+      corsAllowedOrigins: ['http://localhost:3100'],
+      authService: createRoleAuth(),
+      opnameService: {
+        listOpnames: listOpnamesSpy,
+        async createStockOpname() {
+          throw new Error('Unused');
+        },
+      },
+    });
+
+    const prodId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const okRes = await app.request(
+      `/api/inventory/opname?reason=OVER_AGE_CULL&productId=${prodId}&startDate=2026-12-01&endDate=2026-12-31`,
+      { headers: { cookie: 'pos_session=pimpinan-token' } },
+    );
+    expect(okRes.status).toBe(200);
+    expect(listOpnamesSpy).toHaveBeenCalledWith({
+      includeCost: true,
+      reason: 'OVER_AGE_CULL',
+      productId: prodId,
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      limit: 50,
+      offset: 0,
+    });
+
+    const badRes = await app.request('/api/inventory/opname?startDate=invalid-date', {
+      headers: { cookie: 'pos_session=pimpinan-token' },
+    });
+    expect(badRes.status).toBe(400);
   });
 });

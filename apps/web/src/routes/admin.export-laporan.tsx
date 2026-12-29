@@ -8,14 +8,14 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import {
-  CheckSquare,
+  Calendar,
+  Check,
   Clock,
   Download,
   Eye,
   FileSpreadsheet,
   Loader2,
   RefreshCw,
-  Square,
   Trash2,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
@@ -24,6 +24,8 @@ import { FormDialog } from '@/components/shared/form-dialog';
 import { PageHeader } from '@/components/shared/page-header';
 import { AlertBanner, Badge, Button, Card, DatePicker, Label } from '@/components/ui';
 import { ApiClientError, apiFetch, resolveApiUrl } from '@/lib/api-client';
+import { todayIsoDate } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 interface ExportJobRow {
   readonly id: string;
@@ -43,6 +45,15 @@ interface ExportJobRow {
   readonly expiresAt: string | null;
   readonly expiredAt: string | null;
   readonly createdAt: string;
+}
+
+const MASTER_EXPORT_MODULES = EXPORT_MODULE_CATALOG.filter((m) => !m.supportsDateRange);
+const PERIOD_EXPORT_MODULES = EXPORT_MODULE_CATALOG.filter((m) => m.supportsDateRange);
+
+function shiftIsoDays(baseIso: string, deltaDays: number): string {
+  const dt = new Date(`${baseIso}T00:00:00.000Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
 }
 
 const MODULE_LABEL_MAP: Record<string, string> = Object.fromEntries(
@@ -154,6 +165,29 @@ function AdminExportReportsPage() {
   };
 
   const allSelected = selectedModules.length === ALL_EXPORT_MODULES.length;
+  const hasPeriodModuleSelected = PERIOD_EXPORT_MODULES.some((m) =>
+    selectedModules.includes(m.key),
+  );
+
+  const today = todayIsoDate();
+  const quickPresets = [
+    { id: 'all', label: 'Semua', from: '', to: '' },
+    { id: '7d', label: '7 Hari', from: shiftIsoDays(today, -6), to: today },
+    { id: '30d', label: '30 Hari', from: shiftIsoDays(today, -29), to: today },
+    { id: 'month', label: 'Bulan Ini', from: `${today.slice(0, 7)}-01`, to: today },
+  ] as const;
+
+  const activePresetId =
+    quickPresets.find((p) => p.from === dateFrom && p.to === dateTo)?.id ?? null;
+
+  const toggleGroup = (keys: readonly ExportModule[]) => {
+    const allInGroup = keys.every((k) => selectedModules.includes(k));
+    if (allInGroup) {
+      setSelectedModules((prev) => prev.filter((k) => !keys.includes(k)));
+    } else {
+      setSelectedModules((prev) => Array.from(new Set([...prev, ...keys])));
+    }
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -215,112 +249,212 @@ function AdminExportReportsPage() {
         />
       ) : null}
 
-      <Card className="p-4">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                Pilih Modul Data Export ({selectedModules.length} / {ALL_EXPORT_MODULES.length}{' '}
-                Sheet)
-              </h2>
-              <p className="text-[11px] text-muted-foreground">
-                Setiap file Excel otomatis menyertakan sheet Ringkasan Eksekutif (KPI Omzet,
-                Keuntungan, Valuasi Stok, Kerugian &amp; Top 5 Produk) plus 1 sheet terformat siap
-                cetak + Grand Total untuk tiap modul terpilih.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setSelectedModules(allSelected ? [] : [...ALL_EXPORT_MODULES])}
-              >
-                {allSelected ? (
-                  <>
-                    <Square className="h-3.5 w-3.5" />
-                    Kosongkan Pilihan
-                  </>
-                ) : (
-                  <>
-                    <CheckSquare className="h-3.5 w-3.5" />
-                    Pilih Semua Modul
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {EXPORT_MODULE_CATALOG.map((mod) => {
-              const checked = selectedModules.includes(mod.key);
-              return (
+      <Card className="overflow-hidden p-0">
+        <form onSubmit={handleSubmit} className="grid lg:grid-cols-12">
+          {/* Kiri: Daftar Modul Data yang Dikelompokkan Secara Alami */}
+          <div className="space-y-5 p-5 lg:col-span-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Pilih Data Laporan</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Sheet Ringkasan Eksekutif selalu disertakan otomatis pada setiap file Excel.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="tabular-nums text-muted-foreground">
+                  {selectedModules.length} dari {ALL_EXPORT_MODULES.length} dipilih
+                </span>
                 <button
-                  key={mod.key}
                   type="button"
-                  onClick={() => toggleModule(mod.key)}
-                  className={`flex flex-col items-start rounded-lg border p-3 text-left transition-all ${
-                    checked
-                      ? 'border-primary bg-primary/8 shadow-2xs'
-                      : 'border-border bg-card hover:bg-muted/40'
-                  }`}
+                  onClick={() => setSelectedModules(allSelected ? [] : [...ALL_EXPORT_MODULES])}
+                  className="font-medium text-primary transition-colors hover:text-primary-hover hover:underline"
                 >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-foreground">{mod.label}</span>
-                    {checked ? (
-                      <CheckSquare className="h-4 w-4 shrink-0 text-primary" />
-                    ) : (
-                      <Square className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    )}
-                  </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    {mod.description}
-                  </p>
-                  <span className="mt-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    {mod.supportsDateRange ? 'Mengikuti Filter Tanggal' : 'Seluruh Data Master'}
-                  </span>
+                  {allSelected ? 'Kosongkan' : 'Pilih semua'}
                 </button>
+              </div>
+            </div>
+
+            {(
+              [
+                {
+                  id: 'master',
+                  title: 'Data Master',
+                  hint: 'Seluruh data aktif',
+                  items: MASTER_EXPORT_MODULES,
+                },
+                {
+                  id: 'period',
+                  title: 'Transaksi & Aktivitas',
+                  hint: 'Mengikuti filter periode tanggal',
+                  items: PERIOD_EXPORT_MODULES,
+                },
+              ] as const
+            ).map((group) => {
+              const groupKeys = group.items.map((m) => m.key);
+              const groupAllSelected = groupKeys.every((k) => selectedModules.includes(k));
+              return (
+                <div key={group.id} className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-2">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {group.title}
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground/75">· {group.hint}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(groupKeys)}
+                      className="text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {groupAllSelected ? 'Lepas grup' : 'Pilih grup'}
+                    </button>
+                  </div>
+
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {group.items.map((mod) => {
+                      const checked = selectedModules.includes(mod.key);
+                      return (
+                        <button
+                          key={mod.key}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={checked}
+                          onClick={() => toggleModule(mod.key)}
+                          className={cn(
+                            'group flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors',
+                            checked
+                              ? 'bg-muted/65 text-foreground hover:bg-muted/85'
+                              : 'bg-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors',
+                              checked
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-input bg-background group-hover:border-muted-foreground/60',
+                            )}
+                          >
+                            {checked ? <Check className="h-3 w-3 stroke-[2.5]" /> : null}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-medium leading-snug text-foreground">
+                              {mod.label}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                              {mod.description}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-3">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="w-44 space-y-1">
-                <Label htmlFor="exp-from">Dari Tanggal (Opsional)</Label>
-                <DatePicker id="exp-from" value={dateFrom} onChange={setDateFrom} />
+          {/* Kanan: Panel Periode & Tombol Eksekusi */}
+          <div className="flex flex-col justify-between gap-5 border-t border-border bg-muted/20 p-5 lg:col-span-4 lg:border-l lg:border-t-0">
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>Periode Tanggal</span>
+                  <span className="font-normal text-muted-foreground">(Opsional)</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {hasPeriodModuleSelected
+                    ? 'Berlaku untuk modul Transaksi & Aktivitas. Kosongkan untuk mengekspor semua periode.'
+                    : 'Hanya modul Data Master yang dipilih, sehingga seluruh data aktif akan diekspor.'}
+                </p>
               </div>
-              <div className="w-44 space-y-1">
-                <Label htmlFor="exp-to">Sampai Tanggal (Opsional)</Label>
-                <DatePicker id="exp-to" value={dateTo} onChange={setDateTo} />
+
+              {/* Preset Cepat */}
+              <div className="flex flex-wrap gap-1.5">
+                {quickPresets.map((preset) => {
+                  const isActive = activePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={!hasPeriodModuleSelected}
+                      onClick={() => {
+                        setDateFrom(preset.from);
+                        setDateTo(preset.to);
+                      }}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45',
+                        isActive
+                          ? 'border-foreground/20 bg-foreground text-background'
+                          : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </div>
-              {dateFrom || dateTo ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setDateFrom('');
-                    setDateTo('');
-                  }}
-                >
-                  Reset Tanggal
-                </Button>
-              ) : null}
+
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1 xl:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="exp-from">Dari</Label>
+                  <DatePicker
+                    id="exp-from"
+                    disabled={!hasPeriodModuleSelected}
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={setDateFrom}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="exp-to">Sampai</Label>
+                  <DatePicker
+                    id="exp-to"
+                    align="right"
+                    disabled={!hasPeriodModuleSelected}
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={setDateTo}
+                  />
+                </div>
+              </div>
             </div>
 
-            <Button
-              type="submit"
-              size="sm"
-              disabled={enqueueMutation.isPending || selectedModules.length === 0}
-            >
-              {enqueueMutation.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-              )}
-              {enqueueMutation.isPending ? 'Mengirim Antrean...' : 'Mulai Export (Latar Belakang)'}
-            </Button>
+            <div className="space-y-3 border-t border-border/80 pt-4">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>Format berkas</span>
+                <span className="font-medium text-foreground">
+                  Excel (.xlsx) · {selectedModules.length + 1} sheet
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>Cakupan periode</span>
+                <span className="font-medium text-foreground">
+                  {dateFrom && dateTo
+                    ? `${dateFrom} s.d. ${dateTo}`
+                    : dateFrom
+                      ? `Mulai ${dateFrom}`
+                      : dateTo
+                        ? `Hingga ${dateTo}`
+                        : 'Semua periode'}
+                </span>
+              </div>
+
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={enqueueMutation.isPending || selectedModules.length === 0}
+              >
+                {enqueueMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="h-4 w-4" />
+                )}
+                {enqueueMutation.isPending ? 'Menyiapkan Antrean...' : 'Export ke Excel'}
+              </Button>
+            </div>
           </div>
         </form>
       </Card>

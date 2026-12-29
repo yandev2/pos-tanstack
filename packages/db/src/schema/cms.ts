@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -145,6 +146,9 @@ export const cmsProductReviews = pgTable(
     index('cms_reviews_product_status_idx').on(t.productId, t.status, t.createdAt),
     index('cms_reviews_status_created_idx').on(t.status, t.createdAt),
     index('cms_reviews_home_idx').on(t.showOnHome, t.status, t.createdAt),
+    uniqueIndex('cms_reviews_sale_product_uq')
+      .on(t.saleId, t.productId)
+      .where(sql`${t.saleId} IS NOT NULL`),
   ],
 );
 

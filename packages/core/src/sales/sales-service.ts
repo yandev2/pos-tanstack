@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  DEFAULT_REVIEW_TOKEN_DAYS,
   ERROR_CODE,
   MENTORING_STATUS,
   REVIEW_TOKEN_STATUS,
@@ -7,12 +8,14 @@ import {
   STOCK_MOVEMENT_TYPE,
   VOID_ITEM_CONDITION,
   type CreatePosSaleInput,
+  type ExtendReviewTokenInput,
   type ProductType,
   type SaleListQuery,
   type VoidListQuery,
   type VoidSaleInput,
 } from '@repo/contracts';
 import {
+  cmsProductReviews,
   mentoringRecords,
   productBatches,
   products,
@@ -96,6 +99,15 @@ export interface VoidListResponse {
   };
 }
 
+export interface SaleReviewTokenInfo {
+  readonly token: string;
+  readonly status: string;
+  readonly expiresAt: string;
+  readonly submittedAt: string | null;
+  readonly reviewedProductsCount: number;
+  readonly totalReviewableProductsCount: number;
+}
+
 export interface SaleDetailResponse {
   readonly sale: SaleListRow & {
     readonly createdByName: string | null;
@@ -137,12 +149,7 @@ export interface SaleDetailResponse {
     readonly endDate: string;
     readonly status: string;
   }[];
-  readonly reviewToken: {
-    readonly token: string;
-    readonly status: string;
-    readonly expiresAt: string;
-    readonly submittedAt: string | null;
-  } | null;
+  readonly reviewToken: SaleReviewTokenInfo | null;
 }
 
 export interface SalesServiceContract {
@@ -185,6 +192,11 @@ export interface SalesServiceContract {
     readonly voidNumber: string;
     readonly totalLossAmount: string | null;
   }>;
+  extendReviewToken(
+    saleId: string,
+    input: ExtendReviewTokenInput,
+    userId: string,
+  ): Promise<SaleReviewTokenInfo>;
   listSaleVoidItems(
     query: VoidListQuery,
     options: { readonly includeProfit: boolean },
@@ -353,7 +365,7 @@ export function createSalesService(db: DbClient): SalesServiceContract {
       const items = await db.select().from(saleItems).where(eq(saleItems.saleId, id));
       const itemIds = items.map((i) => i.id);
 
-      const [batchRows, voidRows, mentoringRows, creatorRows, voidActorRows, tokenRows] =
+      const [batchRows, voidRows, mentoringRows, creatorRows, voidActorRows, tokenRows, reviewRows] =
         await Promise.all([
           itemIds.length > 0
             ? db
@@ -416,7 +428,27 @@ export function createSalesService(db: DbClient): SalesServiceContract {
             .from(reviewTokens)
             .where(eq(reviewTokens.saleId, id))
             .limit(1),
+          db
+            .select({ productId: cmsProductReviews.productId })
+            .from(cmsProductReviews)
+            .where(eq(cmsProductReviews.saleId, id)),
         ]);
+
+      const activeProductIds = new Set<string>();
+      const netQtyByProd = new Map<string, number>();
+      for (const item of items) {
+        const net = Math.max(0, Number(item.qty) - Number(item.voidedQty));
+        netQtyByProd.set(item.productId, (netQtyByProd.get(item.productId) ?? 0) + net);
+      }
+      for (const [prodId, netQty] of netQtyByProd.entries()) {
+        if (netQty > 1e-9) activeProductIds.add(prodId);
+      }
+      const reviewedProductIds = new Set(reviewRows.map((r) => r.productId));
+      let reviewedProductsCount = 0;
+      for (const prodId of activeProductIds) {
+        if (reviewedProductIds.has(prodId)) reviewedProductsCount += 1;
+      }
+      const totalReviewableProductsCount = activeProductIds.size;
 
       const batchesByItemId = new Map<string, typeof batchRows>();
       for (const row of batchRows) {
@@ -474,6 +506,8 @@ export function createSalesService(db: DbClient): SalesServiceContract {
               status: tokenRows[0].status,
               expiresAt: tokenRows[0].expiresAt.toISOString(),
               submittedAt: tokenRows[0].submittedAt ? tokenRows[0].submittedAt.toISOString() : null,
+              reviewedProductsCount,
+              totalReviewableProductsCount,
             }
           : null,
       };
@@ -841,7 +875,9 @@ export function createSalesService(db: DbClient): SalesServiceContract {
         }
 
         const reviewTokenValue = randomBytes(24).toString('hex');
-        const reviewExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        const reviewExpiresAt = new Date(
+          Date.now() + DEFAULT_REVIEW_TOKEN_DAYS * 24 * 60 * 60 * 1000,
+        );
         await tx.insert(reviewTokens).values({
           saleId: createdSale.id,
           token: reviewTokenValue,
@@ -863,7 +899,12 @@ export function createSalesService(db: DbClient): SalesServiceContract {
 
     async voidSale(saleId, input, userId, options) {
       return db.transaction(async (tx) => {
-        const [sale] = await tx.select().from(sales).where(eq(sales.id, saleId)).limit(1);
+        const [sale] = await tx
+          .select()
+          .from(sales)
+          .where(eq(sales.id, saleId))
+          .for('update')
+          .limit(1);
         if (!sale) {
           throw new DomainError(ERROR_CODE.NotFound, 404, 'Nota penjualan tidak ditemukan.');
         }
@@ -1220,9 +1261,43 @@ export function createSalesService(db: DbClient): SalesServiceContract {
             .where(
               and(
                 eq(reviewTokens.saleId, sale.id),
-                eq(reviewTokens.status, REVIEW_TOKEN_STATUS.Active),
+                inArray(reviewTokens.status, [
+                  REVIEW_TOKEN_STATUS.Active,
+                  REVIEW_TOKEN_STATUS.Expired,
+                ]),
               ),
             );
+        } else {
+          const remainingNetByProd = new Map<string, number>();
+          for (const it of items) {
+            const net = Math.max(0, Number(it.qty) - Number(it.voidedQty));
+            remainingNetByProd.set(it.productId, (remainingNetByProd.get(it.productId) ?? 0) + net);
+          }
+          const remainingActiveProductIds = Array.from(remainingNetByProd.entries())
+            .filter(([, qty]) => qty > 1e-9)
+            .map(([prodId]) => prodId);
+
+          if (remainingActiveProductIds.length > 0) {
+            const existingReviews = await tx
+              .select({ productId: cmsProductReviews.productId })
+              .from(cmsProductReviews)
+              .where(eq(cmsProductReviews.saleId, sale.id));
+            const reviewedSet = new Set(existingReviews.map((r) => r.productId));
+            const allRemainingReviewed = remainingActiveProductIds.every((prodId) =>
+              reviewedSet.has(prodId),
+            );
+            if (allRemainingReviewed) {
+              await tx
+                .update(reviewTokens)
+                .set({ status: REVIEW_TOKEN_STATUS.Used })
+                .where(
+                  and(
+                    eq(reviewTokens.saleId, sale.id),
+                    eq(reviewTokens.status, REVIEW_TOKEN_STATUS.Active),
+                  ),
+                );
+            }
+          }
         }
 
         return {
@@ -1230,6 +1305,145 @@ export function createSalesService(db: DbClient): SalesServiceContract {
           voidNumber,
           totalLossAmount:
             (options?.includeProfit ?? true) ? fromCentsToDecimal(batchTotalLossCents) : null,
+        };
+      });
+    },
+
+    async extendReviewToken(saleId, input, _userId) {
+      return db.transaction(async (tx) => {
+        // Kunci urutan baku: sales -> review_tokens (bebas deadlock dengan submitReviewsByToken & voidSale)
+        const [sale] = await tx
+          .select()
+          .from(sales)
+          .where(eq(sales.id, saleId))
+          .for('update')
+          .limit(1);
+
+        if (!sale) {
+          throw new DomainError(ERROR_CODE.NotFound, 404, 'Nota penjualan tidak ditemukan.');
+        }
+
+        if (sale.status === SALE_STATUS.Void) {
+          throw new DomainError(
+            ERROR_CODE.ValidationError,
+            400,
+            'Tidak dapat memperpanjang tautan ulasan untuk nota yang sudah dibatalkan (VOID).',
+          );
+        }
+
+        const [existingToken] = await tx
+          .select()
+          .from(reviewTokens)
+          .where(eq(reviewTokens.saleId, sale.id))
+          .for('update')
+          .limit(1);
+
+        const [soldRows, reviewRows] = await Promise.all([
+          tx
+            .select({
+              productId: saleItems.productId,
+              qty: saleItems.qty,
+              voidedQty: saleItems.voidedQty,
+            })
+            .from(saleItems)
+            .where(eq(saleItems.saleId, sale.id)),
+          tx
+            .select({ productId: cmsProductReviews.productId })
+            .from(cmsProductReviews)
+            .where(eq(cmsProductReviews.saleId, sale.id)),
+        ]);
+
+        const netQtyByProd = new Map<string, number>();
+        for (const r of soldRows) {
+          const net = Math.max(0, Number(r.qty) - Number(r.voidedQty));
+          netQtyByProd.set(r.productId, (netQtyByProd.get(r.productId) ?? 0) + net);
+        }
+        const activeProductIds = Array.from(netQtyByProd.entries())
+          .filter(([, qty]) => qty > 1e-9)
+          .map(([prodId]) => prodId);
+
+        const reviewedSet = new Set(reviewRows.map((r) => r.productId));
+        const reviewedProductsCount = activeProductIds.filter((pid) => reviewedSet.has(pid)).length;
+        const totalReviewableProductsCount = activeProductIds.length;
+
+        if (totalReviewableProductsCount === 0) {
+          throw new DomainError(
+            ERROR_CODE.ValidationError,
+            400,
+            'Tidak ada produk aktif yang dapat diulas pada nota ini.',
+          );
+        }
+
+        if (reviewedProductsCount >= totalReviewableProductsCount) {
+          throw new DomainError(
+            ERROR_CODE.Conflict,
+            409,
+            'Seluruh produk pada nota ini sudah selesai diulas oleh pelanggan.',
+          );
+        }
+
+        const now = new Date();
+        const extraMs = input.extraDays * 24 * 60 * 60 * 1000;
+        const maxHorizonMs = now.getTime() + 180 * 24 * 60 * 60 * 1000;
+
+        if (!existingToken) {
+          const newToken = randomBytes(24).toString('hex');
+          const nextExpiresAt = new Date(Math.min(now.getTime() + extraMs, maxHorizonMs));
+          await tx.insert(reviewTokens).values({
+            saleId: sale.id,
+            token: newToken,
+            status: REVIEW_TOKEN_STATUS.Active,
+            expiresAt: nextExpiresAt,
+          });
+          return {
+            token: newToken,
+            status: REVIEW_TOKEN_STATUS.Active,
+            expiresAt: nextExpiresAt.toISOString(),
+            submittedAt: null,
+            reviewedProductsCount,
+            totalReviewableProductsCount,
+          };
+        }
+
+        const baseTime =
+          existingToken.status === REVIEW_TOKEN_STATUS.Active &&
+          existingToken.expiresAt.getTime() > now.getTime()
+            ? existingToken.expiresAt.getTime()
+            : now.getTime();
+        if (
+          !input.regenerateToken &&
+          existingToken.status === REVIEW_TOKEN_STATUS.Active &&
+          baseTime >= maxHorizonMs
+        ) {
+          throw new DomainError(
+            ERROR_CODE.ValidationError,
+            400,
+            'Masa berlaku tautan ulasan sudah mencapai batas maksimal 180 hari dari hari ini.',
+          );
+        }
+        const nextExpiresAt = new Date(Math.min(baseTime + extraMs, maxHorizonMs));
+        const nextTokenValue = input.regenerateToken
+          ? randomBytes(24).toString('hex')
+          : existingToken.token;
+
+        const [updated] = await tx
+          .update(reviewTokens)
+          .set({
+            token: nextTokenValue,
+            status: REVIEW_TOKEN_STATUS.Active,
+            expiresAt: nextExpiresAt,
+          })
+          .where(eq(reviewTokens.id, existingToken.id))
+          .returning();
+
+        const finalRow = updated ?? existingToken;
+        return {
+          token: finalRow.token,
+          status: finalRow.status,
+          expiresAt: finalRow.expiresAt.toISOString(),
+          submittedAt: finalRow.submittedAt ? finalRow.submittedAt.toISOString() : null,
+          reviewedProductsCount,
+          totalReviewableProductsCount,
         };
       });
     },

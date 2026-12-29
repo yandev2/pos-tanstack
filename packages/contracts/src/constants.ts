@@ -38,6 +38,7 @@ export const ERROR_CODE = {
   NotFound: 'NOT_FOUND',
   Conflict: 'CONFLICT',
   InsufficientStock: 'INSUFFICIENT_STOCK',
+  RateLimited: 'RATE_LIMITED',
   InternalError: 'INTERNAL_ERROR',
 } as const;
 export type ErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];

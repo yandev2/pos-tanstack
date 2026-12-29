@@ -14,7 +14,7 @@ import {
   users,
   type DbClient,
 } from '@repo/db';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import { DomainError } from '../common/errors.js';
 import { fromCentsToDecimal, toCents } from '../common/money.js';
 import { nextDocumentNumber } from '../common/sequence.js';
@@ -51,6 +51,10 @@ export interface OpnameListItem {
 export interface OpnameServiceContract {
   listOpnames(options: {
     readonly includeCost: boolean;
+    readonly reason?: string;
+    readonly productId?: string;
+    readonly startDate?: string;
+    readonly endDate?: string;
     readonly limit?: number;
     readonly offset?: number;
   }): Promise<readonly OpnameListItem[]>;
@@ -65,6 +69,20 @@ export function createOpnameService(db: DbClient): OpnameServiceContract {
     async listOpnames(options) {
       const limit = Math.min(200, Math.max(1, options.limit ?? 50));
       const offset = Math.max(0, options.offset ?? 0);
+
+      const conditions = [];
+      if (options.reason) {
+        conditions.push(eq(stockOpnames.reason, options.reason));
+      }
+      if (options.productId) {
+        conditions.push(eq(stockOpnames.productId, options.productId));
+      }
+      if (options.startDate) {
+        conditions.push(gte(stockOpnames.opnameDate, options.startDate));
+      }
+      if (options.endDate) {
+        conditions.push(lte(stockOpnames.opnameDate, options.endDate));
+      }
 
       const rows = await db
         .select({
@@ -90,6 +108,7 @@ export function createOpnameService(db: DbClient): OpnameServiceContract {
         .innerJoin(products, eq(stockOpnames.productId, products.id))
         .leftJoin(productBatches, eq(stockOpnames.batchId, productBatches.id))
         .leftJoin(users, eq(stockOpnames.createdBy, users.id))
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(stockOpnames.opnameDate), desc(stockOpnames.createdAt))
         .limit(limit)
         .offset(offset);

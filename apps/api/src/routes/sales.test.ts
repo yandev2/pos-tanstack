@@ -57,6 +57,16 @@ function createFakeSalesService(): SalesServiceContract {
     async voidSale() {
       throw new Error('Unused');
     },
+    async extendReviewToken() {
+      return {
+        token: 'extended-token-1234',
+        status: 'ACTIVE',
+        expiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
+        submittedAt: null,
+        reviewedProductsCount: 1,
+        totalReviewableProductsCount: 3,
+      };
+    },
     async listSaleVoidItems() {
       return {
         items: [],
@@ -186,5 +196,45 @@ describe('@repo/api sales & dynamic RBAC', () => {
     const body = (await res.json()) as { code: string; message: string };
     expect(body.code).toBe(ERROR_CODE.InsufficientStock);
     expect(body.message).toContain('PUPUK-01');
+  });
+
+  it('allows sales:view or cms:manage to extend review token and validates extraDays', async () => {
+    const app = createApiApp({
+      corsAllowedOrigins: ['http://localhost:3100'],
+      authService: createRoleAuth(),
+      salesService: createFakeSalesService(),
+    });
+
+    const kasirRes = await app.request(
+      '/api/sales/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/review-token/extend',
+      {
+        method: 'POST',
+        headers: {
+          cookie: 'pos_session=kasir-token',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ extraDays: 14, regenerateToken: false }),
+      },
+    );
+    expect(kasirRes.status).toBe(200);
+    const kasirBody = (await kasirRes.json()) as {
+      item: { token: string; reviewedProductsCount: number; totalReviewableProductsCount: number };
+    };
+    expect(kasirBody.item.token).toBe('extended-token-1234');
+    expect(kasirBody.item.reviewedProductsCount).toBe(1);
+    expect(kasirBody.item.totalReviewableProductsCount).toBe(3);
+
+    const invalidDaysRes = await app.request(
+      '/api/sales/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/review-token/extend',
+      {
+        method: 'POST',
+        headers: {
+          cookie: 'pos_session=super-token',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ extraDays: 365 }),
+      },
+    );
+    expect(invalidDaysRes.status).toBe(400);
   });
 });

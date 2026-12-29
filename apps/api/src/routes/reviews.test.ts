@@ -1,5 +1,7 @@
 import {
+  ERROR_CODE,
   PERMISSION,
+  REVIEW_COMMENT_MAX_LENGTH,
   REVIEW_DISPLAY_MODE,
   REVIEW_STATUS,
   USER_ROLE,
@@ -106,19 +108,32 @@ describe('@repo/api product photo upload & verified reviews endpoints', () => {
         submittedAt: null,
         invoiceNumber: 'INV-2026-0001',
         customerName: 'Budi Santoso',
+        isGenericCustomer: false,
         saleStatus: 'COMPLETED',
+        totalProductsCount: 3,
+        reviewedCount: 0,
+        remainingProductsCount: 3,
         products: [
           {
             productId,
             name: 'Bibit Sawit Tenera',
             slug: 'bibit-sawit-tenera',
+            productType: 'BIBIT_SAWIT',
             imageUrl: null,
             unit: 'Pokok',
             qty: '100',
+            existingReview: null,
           },
         ],
       }),
-      submitReviewsByToken: vi.fn().mockResolvedValue({ submittedCount: 1 }),
+      submitReviewsByToken: vi.fn().mockResolvedValue({
+        submittedCount: 1,
+        reviewedCount: 1,
+        totalProductsCount: 3,
+        remainingProductsCount: 2,
+        allCompleted: false,
+      }),
+      getPendingReviewsCount: vi.fn().mockResolvedValue(4),
       listAdminReviews: vi.fn().mockResolvedValue([]),
       moderateReview: vi.fn().mockResolvedValue({ id: reviewId, status: REVIEW_STATUS.Approved }),
       setReviewHomeFeatured: vi
@@ -148,19 +163,57 @@ describe('@repo/api product photo upload & verified reviews endpoints', () => {
     });
     expect(badPostRes.status).toBe(400);
 
-    const goodPostRes = await app.request('/api/public/reviews/abc123token456', {
+    const tooLongPostRes = await app.request('/api/public/reviews/abc123token456', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         displayNameMode: REVIEW_DISPLAY_MODE.Initial,
         reviews: [
-          { productId, rating: 5, comment: 'Bibit sangat sehat dan pengiriman tepat waktu.' },
+          {
+            productId,
+            rating: 5,
+            comment: 'a'.repeat(REVIEW_COMMENT_MAX_LENGTH + 1),
+          },
+        ],
+      }),
+    });
+    expect(tooLongPostRes.status).toBe(400);
+
+    const goodPostRes = await app.request('/api/public/reviews/abc123token456', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        displayNameMode: REVIEW_DISPLAY_MODE.Initial,
+        customReviewerName: 'H. Budi',
+        reviews: [
+          {
+            productId,
+            rating: 5,
+            comment: 'Bibit umur < 12 bulan, tinggi > 80cm, sangat sehat.',
+          },
         ],
       }),
     });
     expect(goodPostRes.status).toBe(201);
-    const goodPostBody = (await goodPostRes.json()) as { submittedCount: number };
-    expect(goodPostBody).toEqual({ submittedCount: 1 });
+    const goodPostBody = (await goodPostRes.json()) as {
+      submittedCount: number;
+      remainingProductsCount: number;
+      allCompleted: boolean;
+    };
+    expect(goodPostBody).toEqual({
+      submittedCount: 1,
+      reviewedCount: 1,
+      totalProductsCount: 3,
+      remainingProductsCount: 2,
+      allCompleted: false,
+    });
+
+    const pendingCountRes = await app.request('/api/cms/reviews/pending-count', {
+      headers: { cookie: 'pos_session=valid-token' },
+    });
+    expect(pendingCountRes.status).toBe(200);
+    const pendingCountBody = (await pendingCountRes.json()) as { pendingCount: number };
+    expect(pendingCountBody.pendingCount).toBe(4);
 
     const modRes = await app.request(`/api/cms/reviews/${reviewId}/moderate`, {
       method: 'PATCH',
@@ -193,5 +246,48 @@ describe('@repo/api product photo upload & verified reviews endpoints', () => {
       headers: { cookie: 'pos_session=valid-token' },
     });
     expect(forbiddenRes.status).toBe(403);
+
+    const forbiddenPendingRes = await kasirApp.request('/api/cms/reviews/pending-count', {
+      headers: { cookie: 'pos_session=valid-token' },
+    });
+    expect(forbiddenPendingRes.status).toBe(403);
+  });
+
+  it('enforces rate limiting on public review token endpoints', async () => {
+    const mockStorefront = {
+      getReviewFormByToken: vi.fn().mockResolvedValue({
+        token: 'rate-limit-token',
+        status: 'ACTIVE',
+        isUsable: true,
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        submittedAt: null,
+        invoiceNumber: 'INV-2026-0002',
+        customerName: 'Pelanggan Umum',
+        isGenericCustomer: true,
+        saleStatus: 'COMPLETED',
+        totalProductsCount: 1,
+        reviewedCount: 0,
+        remainingProductsCount: 1,
+        products: [],
+      }),
+    } as unknown as StorefrontServiceContract;
+
+    const app = createApiApp({
+      corsAllowedOrigins: ['http://localhost:3100'],
+      storefrontService: mockStorefront,
+      reviewGetMaxPerMinute: 2,
+    });
+
+    const headers = { 'x-forwarded-for': '203.0.113.5' };
+    expect((await app.request('/api/public/reviews/rate-limit-token', { headers })).status).toBe(
+      200,
+    );
+    expect((await app.request('/api/public/reviews/rate-limit-token', { headers })).status).toBe(
+      200,
+    );
+    const third = await app.request('/api/public/reviews/rate-limit-token', { headers });
+    expect(third.status).toBe(429);
+    const body = (await third.json()) as { code: string };
+    expect(body.code).toBe(ERROR_CODE.RateLimited);
   });
 });

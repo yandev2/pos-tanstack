@@ -9,8 +9,8 @@ export interface DatePickerProps {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly required?: boolean;
-  readonly min?: string;
-  readonly max?: string;
+  readonly min?: string | undefined;
+  readonly max?: string | undefined;
   readonly align?: 'left' | 'right';
   readonly compact?: boolean;
   readonly className?: string;
@@ -114,10 +114,30 @@ function buildCalendarCells(
   });
 }
 
+function findFixedContainingBlockRect(el: HTMLElement | null): DOMRect | null {
+  let curr = el?.parentElement ?? null;
+  while (curr && curr !== document.documentElement) {
+    const style = window.getComputedStyle(curr);
+    if (
+      style.transform !== 'none' ||
+      style.perspective !== 'none' ||
+      style.filter !== 'none' ||
+      style.backdropFilter !== 'none' ||
+      style.contain.includes('paint') ||
+      style.contain.includes('layout')
+    ) {
+      return curr.getBoundingClientRect();
+    }
+    curr = curr.parentElement;
+  }
+  return null;
+}
+
 function computePopoverCoords(
   trigger: HTMLElement | null,
   preferredWidth: number,
   align: 'left' | 'right',
+  inTopLayer: boolean,
 ): { top: number; left: number; width: number } {
   if (!trigger) return { top: 0, left: 0, width: preferredWidth };
   const rect = trigger.getBoundingClientRect();
@@ -125,12 +145,25 @@ function computePopoverCoords(
   const panelHeight = 324;
   const spaceBelow = window.innerHeight - rect.bottom;
   const openUpward = spaceBelow < panelHeight && rect.top > panelHeight;
-  const top = openUpward
+  const viewportTop = openUpward
     ? Math.max(8, rect.top - panelHeight - 6)
     : Math.min(window.innerHeight - panelHeight - 8, rect.bottom + 6);
   const rawLeft = align === 'right' ? rect.right - panelWidth : rect.left;
-  const left = Math.max(8, Math.min(rawLeft, window.innerWidth - panelWidth - 8));
-  return { top, left, width: panelWidth };
+  const viewportLeft = Math.max(8, Math.min(rawLeft, window.innerWidth - panelWidth - 8));
+
+  if (inTopLayer) {
+    return { top: viewportTop, left: viewportLeft, width: panelWidth };
+  }
+
+  const cbRect = findFixedContainingBlockRect(trigger);
+  if (cbRect) {
+    return {
+      top: viewportTop - cbRect.top,
+      left: viewportLeft - cbRect.left,
+      width: panelWidth,
+    };
+  }
+  return { top: viewportTop, left: viewportLeft, width: panelWidth };
 }
 
 export function DatePicker({
@@ -148,6 +181,7 @@ export function DatePicker({
 }: DatePickerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'days' | 'months'>('days');
   const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0, width: 280 });
@@ -172,8 +206,21 @@ export function DatePicker({
   useEffect(() => {
     if (!open) return;
 
+    const popEl = popoverRef.current;
+    let inTopLayer = false;
+    if (popEl && typeof popEl.showPopover === 'function') {
+      try {
+        if (!popEl.matches(':popover-open')) {
+          popEl.showPopover();
+        }
+        inTopLayer = true;
+      } catch {
+        inTopLayer = false;
+      }
+    }
+
     const updatePosition = () => {
-      setPopoverPos(computePopoverCoords(triggerRef.current, 280, align));
+      setPopoverPos(computePopoverCoords(triggerRef.current, 280, align, inTopLayer));
     };
 
     updatePosition();
@@ -203,6 +250,15 @@ export function DatePicker({
       window.removeEventListener('scroll', updatePosition, true);
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown, true);
+      if (popEl && typeof popEl.hidePopover === 'function') {
+        try {
+          if (popEl.matches(':popover-open')) {
+            popEl.hidePopover();
+          }
+        } catch {
+          // ignore
+        }
+      }
     };
   }, [open, align]);
 
@@ -210,6 +266,7 @@ export function DatePicker({
     () => buildCalendarCells(viewYear, viewMonth, todayIso, min, max),
     [viewYear, viewMonth, todayIso, min, max],
   );
+  const isTodayDisabled = Boolean((min && todayIso < min) || (max && todayIso > max));
 
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
@@ -295,10 +352,14 @@ export function DatePicker({
 
       {open ? (
         <div
+          ref={popoverRef}
+          popover="manual"
           role="dialog"
           aria-label="Pilih tanggal"
           style={{
             position: 'fixed',
+            inset: 'auto',
+            margin: 0,
             top: popoverPos.top,
             left: popoverPos.left,
             width: popoverPos.width,
@@ -401,8 +462,9 @@ export function DatePicker({
           <div className="mt-2.5 flex items-center justify-between border-t border-border pt-2 text-[11px]">
             <button
               type="button"
+              disabled={isTodayDisabled}
               onClick={() => handleSelectIso(todayIso)}
-              className="font-medium text-primary hover:underline"
+              className="font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"
             >
               Hari Ini
             </button>
@@ -433,6 +495,7 @@ export function DateRangePicker({
 }: DateRangePickerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'days' | 'months'>('days');
   const [pickingEnd, setPickingEnd] = useState(false);
@@ -454,8 +517,21 @@ export function DateRangePicker({
   useEffect(() => {
     if (!open) return;
 
+    const popEl = popoverRef.current;
+    let inTopLayer = false;
+    if (popEl && typeof popEl.showPopover === 'function') {
+      try {
+        if (!popEl.matches(':popover-open')) {
+          popEl.showPopover();
+        }
+        inTopLayer = true;
+      } catch {
+        inTopLayer = false;
+      }
+    }
+
     const updatePosition = () => {
-      setPopoverPos(computePopoverCoords(triggerRef.current, 296, align));
+      setPopoverPos(computePopoverCoords(triggerRef.current, 296, align, inTopLayer));
     };
 
     updatePosition();
@@ -487,6 +563,15 @@ export function DateRangePicker({
       window.removeEventListener('scroll', updatePosition, true);
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown, true);
+      if (popEl && typeof popEl.hidePopover === 'function') {
+        try {
+          if (popEl.matches(':popover-open')) {
+            popEl.hidePopover();
+          }
+        } catch {
+          // ignore
+        }
+      }
     };
   }, [open, align]);
 
@@ -555,10 +640,14 @@ export function DateRangePicker({
 
       {open ? (
         <div
+          ref={popoverRef}
+          popover="manual"
           role="dialog"
           aria-label="Pilih rentang tanggal"
           style={{
             position: 'fixed',
+            inset: 'auto',
+            margin: 0,
             top: popoverPos.top,
             left: popoverPos.left,
             width: popoverPos.width,

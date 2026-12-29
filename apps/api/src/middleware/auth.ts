@@ -97,3 +97,29 @@ export function requirePermission(permission: Permission): MiddlewareHandler<Api
     await next();
   };
 }
+
+export function requireAnyPermission(permissions: readonly Permission[]): MiddlewareHandler<ApiEnv> {
+  return async (c, next) => {
+    const user = c.get('user');
+    if (!user) {
+      return c.json(
+        {
+          code: ERROR_CODE.Unauthorized,
+          message: 'Sesi tidak ditemukan atau sudah berakhir. Silakan login kembali.',
+        },
+        401,
+      );
+    }
+    const allowed = permissions.some((permission) => userHasPermission(user, permission));
+    if (!allowed) {
+      return c.json(
+        {
+          code: ERROR_CODE.Forbidden,
+          message: 'Anda tidak memiliki hak akses untuk tindakan ini.',
+        },
+        403,
+      );
+    }
+    await next();
+  };
+}

@@ -138,6 +138,16 @@ export const createStockInboundSchema = z.object({
 });
 export type CreateStockInboundInput = z.infer<typeof createStockInboundSchema>;
 
+export const inboundListQuerySchema = z.object({
+  supplierType: z.enum([SUPPLIER_TYPE.Internal, SUPPLIER_TYPE.External]).optional(),
+  productId: z.string().uuid('ID produk tidak valid').optional(),
+  startDate: z.string().regex(isoDateRegex, 'Format tanggal mulai harus YYYY-MM-DD').optional(),
+  endDate: z.string().regex(isoDateRegex, 'Format tanggal akhir harus YYYY-MM-DD').optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type InboundListQuery = z.infer<typeof inboundListQuerySchema>;
+
 export const createStockOpnameSchema = z.object({
   opnameDate: z.string().regex(isoDateRegex, 'Format tanggal harus YYYY-MM-DD'),
   productId: z.string().uuid(),
@@ -153,3 +163,21 @@ export const createStockOpnameSchema = z.object({
   notes: z.string().trim().max(500).nullable().optional(),
 });
 export type CreateStockOpnameInput = z.infer<typeof createStockOpnameSchema>;
+
+export const opnameListQuerySchema = z.object({
+  reason: z
+    .enum([
+      STOCK_OPNAME_REASON.PhysicalCount,
+      STOCK_OPNAME_REASON.SeedlingDead,
+      STOCK_OPNAME_REASON.OverAgeCull,
+      STOCK_OPNAME_REASON.FertilizerDamaged,
+      STOCK_OPNAME_REASON.InternalUse,
+    ])
+    .optional(),
+  productId: z.string().uuid('ID produk tidak valid').optional(),
+  startDate: z.string().regex(isoDateRegex, 'Format tanggal mulai harus YYYY-MM-DD').optional(),
+  endDate: z.string().regex(isoDateRegex, 'Format tanggal akhir harus YYYY-MM-DD').optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type OpnameListQuery = z.infer<typeof opnameListQuerySchema>;

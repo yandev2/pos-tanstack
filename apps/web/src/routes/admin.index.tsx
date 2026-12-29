@@ -7,9 +7,11 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  CheckCircle2,
   CreditCard,
   Database,
   MessageCircle,
+  MessageSquareQuote,
   PackagePlus,
   RefreshCw,
   ShoppingCart,
@@ -66,6 +68,7 @@ interface DashboardSummaryResponse {
       readonly overAgeBatchCount: number;
       readonly activeMentoringCount: number | null;
       readonly expiringSoonMentoringCount: number | null;
+      readonly pendingReviewsCount: number | null;
     };
     readonly salesTrend: readonly DashboardTrendPoint[];
     readonly categoryBreakdown: readonly {
@@ -258,43 +261,56 @@ function AdminDashboardPage() {
       />
 
       {/* Bilah Filter Global Interaktif */}
-      <Card className="flex flex-wrap items-center justify-between gap-3 p-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: '', label: 'Semua Produk' },
-              { id: PRODUCT_TYPE.BibitSawit, label: 'Bibit Sawit' },
-              { id: PRODUCT_TYPE.Pupuk, label: 'Pupuk' },
-            ] as const
-          ).map((chip) => {
-            const active = productTypeFilter === chip.id;
-            return (
-              <button
-                key={chip.id || 'all'}
-                type="button"
-                onClick={() => setProductTypeFilter(chip.id)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                  active
-                    ? 'border-primary bg-primary/15 font-semibold text-primary'
-                    : 'border-border bg-background text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            role="tablist"
+            aria-label="Filter kategori produk dashboard"
+            className="inline-flex items-center gap-0.5 rounded-xl border border-border/80 bg-muted/60 p-1"
+          >
+            {(
+              [
+                { id: '', label: 'Semua Produk' },
+                { id: PRODUCT_TYPE.BibitSawit, label: 'Bibit Sawit' },
+                { id: PRODUCT_TYPE.Pupuk, label: 'Pupuk' },
+              ] as const
+            ).map((tab) => {
+              const active = productTypeFilter === tab.id;
+              return (
+                <button
+                  key={tab.id || 'all'}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setProductTypeFilter(tab.id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs transition-all ${
+                    active
+                      ? 'bg-card font-semibold text-foreground shadow-2xs'
+                      : 'font-medium text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
 
           <span
-            className="ml-1 inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-[10.5px] text-muted-foreground"
+            className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:inline-flex"
             title={
               s.cacheEngine === 'redis'
                 ? 'Didukung Redis Cache Production'
                 : 'Cache memori lokal aktif'
             }
           >
-            <Database className="h-3 w-3" />
-            {s.cacheEngine === 'redis' ? 'Redis Cache' : 'Cache Lokal'}
-            {s.cacheHit ? ' • HIT' : ''}
+            <Database className="h-3.5 w-3.5 text-muted-foreground/75" />
+            <span>{s.cacheEngine === 'redis' ? 'Redis Cache' : 'Cache Lokal'}</span>
+            {s.cacheHit ? (
+              <span className="inline-flex items-center gap-1 text-success-fg">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />
+                HIT
+              </span>
+            ) : null}
           </span>
         </div>
 
@@ -318,7 +334,32 @@ function AdminDashboardPage() {
             />
           ) : null}
         </div>
-      </Card>
+      </div>
+
+      {(s.kpis.pendingReviewsCount ?? 0) > 0 ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-warning-border bg-warning-bg/50 px-4 py-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-warning-bg text-warning-fg ring-1 ring-warning-border">
+              <MessageSquareQuote className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="font-semibold text-foreground">
+                {String(s.kpis.pendingReviewsCount)} ulasan pembeli menunggu moderasi
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Tinjau dan setujui ulasan terverifikasi agar tampil di halaman detail produk.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/admin/cms"
+            search={{ tab: 'reviews' }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90"
+          >
+            Moderasi Sekarang
+          </Link>
+        </Card>
+      ) : null}
 
       {/* Baris 1: 6 KPI StatCards */}
       <div
@@ -327,9 +368,8 @@ function AdminDashboardPage() {
         <StatCard
           label={`Penjualan (${String(s.period.dayCount)} Hari)`}
           value={formatRupiah(s.kpis.periodRevenue)}
-          hint={`${String(s.kpis.periodTxCount)} transaksi • Rata-rata ${formatRupiah(s.kpis.avgOrderValue)}${
-            growth !== null ? ` • ${growth >= 0 ? '▲ +' : '▼ '}${String(growth)}% vs lalu` : ''
-          }`}
+          hint={`${String(s.kpis.periodTxCount)} transaksi • Rata-rata ${formatRupiah(s.kpis.avgOrderValue)}${growth !== null ? ` • ${growth >= 0 ? '▲ +' : '▼ '}${String(growth)}% vs lalu` : ''
+            }`}
           accent="sky"
         />
 
@@ -427,22 +467,20 @@ function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => setChartMode('revenue_profit')}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
-                  chartMode === 'revenue_profit'
-                    ? 'bg-primary text-primary-foreground shadow-2xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${chartMode === 'revenue_profit'
+                  ? 'bg-primary text-primary-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 {canViewProfit ? 'Omzet & Untung' : 'Omzet Harian'}
               </button>
               <button
                 type="button"
                 onClick={() => setChartMode('transactions')}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
-                  chartMode === 'transactions'
-                    ? 'bg-primary text-primary-foreground shadow-2xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${chartMode === 'transactions'
+                  ? 'bg-primary text-primary-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Transaksi
               </button>
@@ -510,11 +548,10 @@ function AdminDashboardPage() {
                     key={cat.productType}
                     type="button"
                     onClick={() => setProductTypeFilter(isSelected ? '' : cat.productType)}
-                    className={`w-full rounded-lg border p-2.5 text-left transition ${
-                      isSelected
-                        ? 'border-primary bg-primary/10'
-                        : 'border-border bg-muted/20 hover:bg-muted/40'
-                    }`}
+                    className={`w-full rounded-lg border p-2.5 text-left transition ${isSelected
+                      ? 'border-primary bg-primary/10'
+                      : 'border-border bg-muted/20 hover:bg-muted/40'
+                      }`}
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-foreground">{cat.label}</span>
@@ -562,9 +599,8 @@ function AdminDashboardPage() {
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                     <div
-                      className={`h-full rounded-full ${
-                        pm.paymentMethod === 'CASH' ? 'bg-amber-500' : 'bg-indigo-500'
-                      }`}
+                      className={`h-full rounded-full ${pm.paymentMethod === 'CASH' ? 'bg-amber-500' : 'bg-indigo-500'
+                        }`}
                       style={{ width: `${String(Math.min(100, pm.sharePercent))}%` }}
                     />
                   </div>
@@ -589,11 +625,10 @@ function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => setTopTab('qty')}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
-                  topTab === 'qty'
-                    ? 'bg-primary text-primary-foreground shadow-2xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${topTab === 'qty'
+                  ? 'bg-primary text-primary-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Terlaris (Qty)
               </button>
@@ -601,11 +636,10 @@ function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => setTopTab('profit')}
-                  className={`rounded-md px-2.5 py-1 font-medium transition ${
-                    topTab === 'profit'
-                      ? 'bg-primary text-primary-foreground shadow-2xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${topTab === 'profit'
+                    ? 'bg-primary text-primary-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   Untung Tertinggi
                 </button>
@@ -648,9 +682,8 @@ function AdminDashboardPage() {
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className={`h-full rounded-full ${
-                          topTab === 'profit' ? 'bg-emerald-500' : 'bg-primary'
-                        }`}
+                        className={`h-full rounded-full ${topTab === 'profit' ? 'bg-emerald-500' : 'bg-primary'
+                          }`}
                         style={{ width: `${String(pct)}%` }}
                       />
                     </div>
@@ -794,36 +827,56 @@ function AdminDashboardPage() {
         </Card>
       </div>
 
-      {/* Baris 4: Prioritas Pendampingan, Stok Menipis, & Aktivitas Penjualan Terbaru */}
-      <div className={`grid gap-4 ${canViewMentoring ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
+      {/* Baris 4: Follow-Up Pendampingan & Stok Menipis (1 baris berdua) */}
+      <div className={`grid gap-4 ${canViewMentoring ? 'lg:grid-cols-2' : 'grid-cols-1'}`}>
         {canViewMentoring ? (
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
+          <Card className="p-5">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Award className="h-4 w-4 text-primary" />
-                <h2 className="text-xs font-semibold text-foreground">
-                  Follow-Up Pendampingan (≤ 30 Hr)
-                </h2>
+                <h2 className="text-sm font-semibold text-foreground">Follow-Up Pendampingan</h2>
+                <span className="text-[11px] text-muted-foreground">≤ 30 hari</span>
               </div>
               <Link
                 to="/admin/pendampingan"
-                className="text-[11px] font-medium text-primary hover:underline"
+                className="text-xs font-medium text-primary transition-colors hover:underline"
               >
                 Lihat Semua →
               </Link>
             </div>
             {s.mentoringExpiringSoon.length === 0 ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Belum ada pendampingan yang akan berakhir dalam 30 hari ke depan.
-              </p>
+              <div className="mt-4 flex items-center gap-3 rounded-lg bg-muted/35 px-3.5 py-3">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-success-fg" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-foreground">
+                    Belum ada pendampingan yang segera berakhir
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Seluruh program pendampingan aktif masih berada di atas batas 30 hari.
+                  </p>
+                </div>
+              </div>
             ) : (
-              <div className="mt-3 divide-y divide-border">
+              <div className="mt-3 divide-y divide-border/70 border-t border-border/70">
                 {s.mentoringExpiringSoon.map((m) => (
-                  <div key={m.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                  >
                     <div className="min-w-0">
-                      <p className="truncate font-semibold text-foreground">{m.customerName}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {m.productNameSnapshot} • Sisa {String(m.remainingDays)} hr ({m.endDate})
+                      <p className="truncate font-medium text-foreground">{m.customerName}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        {m.productNameSnapshot} · Sisa{' '}
+                        <span className="font-medium text-warning-fg">
+                          {String(m.remainingDays)} hari
+                        </span>{' '}
+                        (
+                        {new Date(`${m.endDate}T00:00:00`).toLocaleDateString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                        )
                       </p>
                     </div>
                     {m.customerPhone ? (
@@ -835,15 +888,15 @@ function AdminDashboardPage() {
                         )}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
                       >
                         <MessageCircle className="h-3 w-3" />
-                        WA
+                        Hubungi WA
                       </a>
                     ) : (
-                      <Badge tone="warning" className="shrink-0 whitespace-nowrap">
-                        {String(m.remainingDays)} hr
-                      </Badge>
+                      <span className="shrink-0 text-[11px] font-medium tabular-nums text-warning-fg">
+                        {String(m.remainingDays)} hr lagi
+                      </span>
                     )}
                   </div>
                 ))}
@@ -852,87 +905,156 @@ function AdminDashboardPage() {
           </Card>
         ) : null}
 
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-warning" />
-              <h2 className="text-xs font-semibold text-foreground">Stok Menipis</h2>
+              <h2 className="text-sm font-semibold text-foreground">Stok Menipis</h2>
+              {s.lowStockItems.length > 0 ? (
+                <span className="text-[11px] font-medium tabular-nums text-warning-fg">
+                  ({String(s.lowStockItems.length)})
+                </span>
+              ) : null}
             </div>
             <Link
               to="/admin/stok-masuk"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary transition-colors hover:underline"
             >
-              <PackagePlus className="h-3 w-3" />
+              <PackagePlus className="h-3.5 w-3.5" />
               Barang Masuk →
             </Link>
           </div>
           {s.lowStockItems.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">Stok seluruh produk masih aman.</p>
+            <div className="mt-4 flex items-center gap-3 rounded-lg bg-muted/35 px-3.5 py-3">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-success-fg" />
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-foreground">
+                  Stok seluruh produk masih aman
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Tidak ada produk yang berada di bawah batas stok minimum saat ini.
+                </p>
+              </div>
+            </div>
           ) : (
-            <div className="mt-3 divide-y divide-border">
+            <div className="mt-3 divide-y divide-border/70 border-t border-border/70">
               {s.lowStockItems.slice(0, 5).map((item) => (
-                <div key={item.id} className="flex items-center justify-between py-2 text-xs">
-                  <span className="truncate pr-2 font-medium text-foreground">{item.name}</span>
-                  <span className="shrink-0 font-semibold whitespace-nowrap text-warning-fg tabular-nums">
-                    Sisa {formatQty(item.stockQty)} (Min {formatQty(item.minStock)})
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                >
+                  <span className="truncate font-medium text-foreground">{item.name}</span>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums text-[11px]">
+                    <span className="font-semibold text-warning-fg">
+                      Sisa {formatQty(item.stockQty)}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {' '}
+                      / min {formatQty(item.minStock)}
+                    </span>
                   </span>
                 </div>
               ))}
             </div>
           )}
         </Card>
-
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-foreground">Transaksi Penjualan Terbaru</h2>
-            <Link
-              to="/admin/penjualan"
-              className="text-[11px] font-medium text-primary hover:underline"
-            >
-              Semua Nota →
-            </Link>
-          </div>
-          {s.recentActivities.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">Belum ada transaksi tercatat.</p>
-          ) : (
-            <div className="mt-3 divide-y divide-border">
-              {s.recentActivities.map((act) => (
-                <div key={act.id} className="flex items-center justify-between gap-2 py-2 text-xs">
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-[11px] font-semibold text-foreground">
-                      {act.invoiceNumber}
-                    </p>
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {act.customerNameSnapshot} • {act.saleDate}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="font-semibold whitespace-nowrap tabular-nums text-foreground">
-                      {formatRupiah(act.netAmount)}
-                    </p>
-                    <Badge
-                      tone={
-                        act.status === SALE_STATUS.Void
-                          ? 'danger'
-                          : act.status === SALE_STATUS.PartialVoid
-                            ? 'warning'
-                            : 'success'
-                      }
-                      className="mt-0.5 whitespace-nowrap"
-                    >
-                      {act.status === SALE_STATUS.Void
-                        ? 'VOID'
-                        : act.status === SALE_STATUS.PartialVoid
-                          ? 'Void Sebagian'
-                          : 'Selesai'}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
       </div>
+
+      {/* Baris 5: Transaksi Terbaru (Full Width) */}
+      <Card className="overflow-hidden p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Transaksi Terbaru</h2>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Ringkasan nota penjualan terakhir yang tercatat di kasir.
+            </p>
+          </div>
+          <Link
+            to="/admin/penjualan"
+            className="text-xs font-medium text-primary transition-colors hover:underline"
+          >
+            Semua Nota →
+          </Link>
+        </div>
+
+        {s.recentActivities.length === 0 ? (
+          <div className="border-t border-border/70 px-5 py-8 text-center text-xs text-muted-foreground">
+            Belum ada transaksi penjualan yang tercatat.
+          </div>
+        ) : (
+          <div className="dms-table-wrapper border-t border-border/70">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="border-b border-border/70 bg-muted/35 text-[11px] font-medium text-muted-foreground">
+                <tr>
+                  <th className="whitespace-nowrap px-5 py-2.5">No. Nota</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Pelanggan</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Tanggal</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Pembayaran</th>
+                  <th className="whitespace-nowrap px-4 py-2.5">Status</th>
+                  <th className="whitespace-nowrap px-5 py-2.5 text-right">Total Bersih</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {s.recentActivities.map((act) => {
+                  const statusDot =
+                    act.status === SALE_STATUS.Void
+                      ? 'bg-destructive'
+                      : act.status === SALE_STATUS.PartialVoid
+                        ? 'bg-warning'
+                        : 'bg-success';
+                  const statusLabel =
+                    act.status === SALE_STATUS.Void
+                      ? 'Dibatalkan'
+                      : act.status === SALE_STATUS.PartialVoid
+                        ? 'Void Sebagian'
+                        : 'Selesai';
+                  const statusTextClass =
+                    act.status === SALE_STATUS.Void
+                      ? 'text-destructive-fg'
+                      : act.status === SALE_STATUS.PartialVoid
+                        ? 'text-warning-fg'
+                        : 'text-foreground';
+
+                  return (
+                    <tr key={act.id} className="transition-colors hover:bg-muted/30">
+                      <td className="whitespace-nowrap px-5 py-3 font-medium tracking-wide text-foreground">
+                        {act.invoiceNumber}
+                      </td>
+                      <td className="max-w-[260px] truncate px-4 py-3 text-foreground">
+                        {act.customerNameSnapshot}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
+                        {new Date(`${act.saleDate}T00:00:00`).toLocaleDateString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                        {act.paymentMethod === 'CASH' ? 'Tunai' : 'Transfer'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-medium ${statusTextClass}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot}`}
+                          />
+                          <span>{statusLabel}</span>
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-foreground">
+                        {formatRupiah(act.netAmount)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

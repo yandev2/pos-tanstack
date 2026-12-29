@@ -34,6 +34,7 @@ export interface ImageUploaderProps {
   readonly onUploadError?: (msg: string) => void;
   readonly onTrackTempUrl?: (url: string) => void;
   readonly compact?: boolean;
+  readonly variant?: 'banner' | 'logo';
   readonly uploadButtonLabel?: string;
   readonly emptyStateLabel?: string;
 }
@@ -49,6 +50,7 @@ export function ImageUploader({
   onUploadError,
   onTrackTempUrl,
   compact = false,
+  variant = 'banner',
   uploadButtonLabel = 'Ganti Gambar',
   emptyStateLabel = 'Unggah Gambar',
 }: ImageUploaderProps) {
@@ -132,7 +134,53 @@ export function ImageUploader({
         onChange={handleFile}
         className="sr-only"
       />
-      {value ? (
+      {variant === 'logo' ? (
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/35 p-2">
+            {value ? (
+              <img
+                src={resolveApiUrl(value)}
+                alt={label}
+                className="max-h-full max-w-full object-contain"
+              />
+            ) : (
+              <ImageIcon className="h-6 w-6 text-muted-foreground/70" />
+            )}
+          </div>
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor={inputId}
+                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted ${
+                  uploadMutation.isPending ? 'pointer-events-none opacity-50' : 'cursor-pointer'
+                }`}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {uploadMutation.isPending
+                  ? 'Mengunggah...'
+                  : value
+                    ? uploadButtonLabel
+                    : emptyStateLabel}
+              </label>
+              {value ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleRemove}
+                  className="text-destructive-fg"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Hapus
+                </Button>
+              ) : null}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              PNG, JPG, atau WebP transparan · Maks. 5 MB
+            </p>
+          </div>
+        </div>
+      ) : value ? (
         <div className="space-y-2">
           <div className="overflow-hidden rounded-lg border border-border bg-muted/30">
             <img

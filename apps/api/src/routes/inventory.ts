@@ -2,6 +2,8 @@ import {
   createStockInboundSchema,
   createStockOpnameSchema,
   ERROR_CODE,
+  inboundListQuerySchema,
+  opnameListQuerySchema,
   PERMISSION,
 } from '@repo/contracts';
 import type { InboundServiceContract, OpnameServiceContract } from '@repo/core';
@@ -34,13 +36,26 @@ export function createInventoryRoutes(options: {
   // Barang Masuk (Internal / External + teks pemasok bebas)
   router.get('/inbound', requirePermission(PERMISSION.InboundView), async (c) => {
     if (!inboundService) return notConfigured(c);
-    const limit = Number(c.req.query('limit') ?? '50');
-    const offset = Number(c.req.query('offset') ?? '0');
+    const parsed = inboundListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json(
+        {
+          code: ERROR_CODE.ValidationError,
+          message: 'Parameter filter barang masuk tidak valid.',
+          details: parsed.error.flatten().fieldErrors,
+        },
+        400,
+      );
+    }
     const includeCost = userHasPermission(c.get('user'), PERMISSION.ProductsViewCost);
     const items = await inboundService.listInbound({
       includeCost,
-      limit: Number.isFinite(limit) ? limit : 50,
-      offset: Number.isFinite(offset) ? offset : 0,
+      ...(parsed.data.supplierType ? { supplierType: parsed.data.supplierType } : {}),
+      ...(parsed.data.productId ? { productId: parsed.data.productId } : {}),
+      ...(parsed.data.startDate ? { startDate: parsed.data.startDate } : {}),
+      ...(parsed.data.endDate ? { endDate: parsed.data.endDate } : {}),
+      limit: parsed.data.limit,
+      offset: parsed.data.offset,
     });
     return c.json({ items }, 200);
   });
@@ -76,13 +91,26 @@ export function createInventoryRoutes(options: {
   // Opname Stok
   router.get('/opname', requirePermission(PERMISSION.OpnameView), async (c) => {
     if (!opnameService) return notConfigured(c);
-    const limit = Number(c.req.query('limit') ?? '50');
-    const offset = Number(c.req.query('offset') ?? '0');
+    const parsed = opnameListQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json(
+        {
+          code: ERROR_CODE.ValidationError,
+          message: 'Parameter filter opname stok tidak valid.',
+          details: parsed.error.flatten().fieldErrors,
+        },
+        400,
+      );
+    }
     const includeCost = userHasPermission(c.get('user'), PERMISSION.ProductsViewCost);
     const items = await opnameService.listOpnames({
       includeCost,
-      limit: Number.isFinite(limit) ? limit : 50,
-      offset: Number.isFinite(offset) ? offset : 0,
+      ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
+      ...(parsed.data.productId ? { productId: parsed.data.productId } : {}),
+      ...(parsed.data.startDate ? { startDate: parsed.data.startDate } : {}),
+      ...(parsed.data.endDate ? { endDate: parsed.data.endDate } : {}),
+      limit: parsed.data.limit,
+      offset: parsed.data.offset,
     });
     return c.json({ items }, 200);
   });

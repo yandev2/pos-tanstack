@@ -33,6 +33,18 @@ export function normalizeHighlights(input: readonly string[] | unknown): string[
   return result;
 }
 
+export function sanitizePlainComment(raw: string): string {
+  const normalized = raw.replace(/\r\n?/g, '\n');
+  let out = '';
+  for (let i = 0; i < normalized.length; i += 1) {
+    const code = normalized.charCodeAt(i);
+    if (code === 9 || code === 10 || (code >= 32 && code !== 127)) {
+      out += normalized[i];
+    }
+  }
+  return out.trim();
+}
+
 export function formatDisplayReviewerName(reviewerName: string, displayNameMode: string): string {
   const name = reviewerName.trim();
   if (name.length === 0) return 'Pelanggan Terverifikasi';

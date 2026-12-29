@@ -3,6 +3,7 @@ import {
   ERROR_CODE,
   MAX_HOME_FEATURED_REVIEWS,
   PRODUCT_TYPE,
+  REVIEW_COMMENT_MIN_LENGTH,
   REVIEW_DISPLAY_MODE,
   REVIEW_STATUS,
   REVIEW_TOKEN_STATUS,
@@ -38,13 +39,14 @@ import {
   users,
   type DbClient,
 } from '@repo/db';
-import { and, asc, desc, eq, gt, ilike, inArray, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import type { AppCacheContract } from '../cache/cache-service.js';
 import { DomainError } from '../common/errors.js';
 import type { MediaCleanupObserver } from '../common/media-cleanup-observer.js';
 import {
   formatDisplayReviewerName,
   normalizeHighlights,
+  sanitizePlainComment,
   sanitizeRichHtml,
 } from '../common/sanitize-html.js';
 import { calculateAgeMonths } from '../inventory/batch-engine.js';
@@ -107,6 +109,7 @@ export interface PublicProductDetail extends PublicProductCard {
     readonly ageMonths: number;
     readonly availableQty: string;
   }[];
+  readonly ratingBreakdown: Readonly<Record<1 | 2 | 3 | 4 | 5, number>>;
   readonly reviews: readonly PublicProductReviewItem[];
   readonly relatedProducts: readonly PublicProductCard[];
 }
@@ -119,7 +122,11 @@ export interface PublicReviewFormResponse {
   readonly submittedAt: string | null;
   readonly invoiceNumber: string;
   readonly customerName: string;
+  readonly isGenericCustomer: boolean;
   readonly saleStatus: string;
+  readonly totalProductsCount: number;
+  readonly reviewedCount: number;
+  readonly remainingProductsCount: number;
   readonly products: readonly {
     readonly productId: string;
     readonly name: string;
@@ -128,7 +135,22 @@ export interface PublicReviewFormResponse {
     readonly imageUrl: string | null;
     readonly unit: string;
     readonly qty: string;
+    readonly existingReview: {
+      readonly id: string;
+      readonly rating: number;
+      readonly comment: string;
+      readonly status: string;
+      readonly createdAt: string;
+    } | null;
   }[];
+}
+
+export interface SubmitTokenReviewsResult {
+  readonly submittedCount: number;
+  readonly reviewedCount: number;
+  readonly totalProductsCount: number;
+  readonly remainingProductsCount: number;
+  readonly allCompleted: boolean;
 }
 
 export interface AdminProductReviewRow {
@@ -364,7 +386,8 @@ export interface StorefrontServiceContract {
   submitReviewsByToken(
     token: string,
     input: SubmitTokenReviewsInput,
-  ): Promise<{ readonly submittedCount: number }>;
+  ): Promise<SubmitTokenReviewsResult>;
+  getPendingReviewsCount(): Promise<number>;
   listAdminReviews(query: AdminReviewListQuery): Promise<readonly AdminProductReviewRow[]>;
   createAdminReview(
     input: CreateAdminProductReviewInput,
@@ -441,7 +464,8 @@ export function createStorefrontService(
     const rows = await db
       .select({
         productId: cmsProductReviews.productId,
-        rating: cmsProductReviews.rating,
+        avgRating: sql<string>`ROUND(AVG(${cmsProductReviews.rating})::numeric, 1)`,
+        reviewsCount: sql<number>`COUNT(*)::int`,
       })
       .from(cmsProductReviews)
       .where(
@@ -449,19 +473,14 @@ export function createStorefrontService(
           inArray(cmsProductReviews.productId, [...productIds]),
           eq(cmsProductReviews.status, REVIEW_STATUS.Approved),
         ),
-      );
+      )
+      .groupBy(cmsProductReviews.productId);
 
-    const acc = new Map<string, { sum: number; count: number }>();
     for (const r of rows) {
-      const entry = acc.get(r.productId) ?? { sum: 0, count: 0 };
-      entry.sum += r.rating;
-      entry.count += 1;
-      acc.set(r.productId, entry);
-    }
-
-    for (const [prodId, { sum, count }] of acc.entries()) {
-      map.set(prodId, {
-        avgRating: count > 0 ? Number((sum / count).toFixed(1)) : null,
+      const count = Number(r.reviewsCount ?? 0);
+      const avg = r.avgRating !== null && count > 0 ? Number(r.avgRating) : null;
+      map.set(r.productId, {
+        avgRating: avg,
         reviewsCount: count,
       });
     }
@@ -692,7 +711,7 @@ export function createStorefrontService(
             throw new DomainError(ERROR_CODE.NotFound, 404, 'Produk tidak ditemukan.');
           }
 
-          const [approvedReviews, relatedRows] = await Promise.all([
+          const [approvedReviews, ratingAggregateRows, relatedRows] = await Promise.all([
             db
               .select()
               .from(cmsProductReviews)
@@ -704,6 +723,19 @@ export function createStorefrontService(
               )
               .orderBy(desc(cmsProductReviews.createdAt))
               .limit(50),
+            db
+              .select({
+                rating: cmsProductReviews.rating,
+                count: sql<number>`COUNT(*)::int`,
+              })
+              .from(cmsProductReviews)
+              .where(
+                and(
+                  eq(cmsProductReviews.productId, prod.id),
+                  eq(cmsProductReviews.status, REVIEW_STATUS.Approved),
+                ),
+              )
+              .groupBy(cmsProductReviews.rating),
             db
               .select()
               .from(products)
@@ -751,13 +783,26 @@ export function createStorefrontService(
             }
           }
 
-          const reviewsCount = approvedReviews.length;
+          const ratingBreakdown: Record<1 | 2 | 3 | 4 | 5, number> = {
+            1: 0,
+            2: 0,
+            3: 0,
+            4: 0,
+            5: 0,
+          };
+          let reviewsCount = 0;
+          let ratingWeightedSum = 0;
+          for (const row of ratingAggregateRows) {
+            const star = row.rating;
+            const count = Number(row.count ?? 0);
+            if (star >= 1 && star <= 5) {
+              ratingBreakdown[star as 1 | 2 | 3 | 4 | 5] = count;
+              reviewsCount += count;
+              ratingWeightedSum += star * count;
+            }
+          }
           const avgRating =
-            reviewsCount > 0
-              ? Number(
-                  (approvedReviews.reduce((sum, r) => sum + r.rating, 0) / reviewsCount).toFixed(1),
-                )
-              : null;
+            reviewsCount > 0 ? Number((ratingWeightedSum / reviewsCount).toFixed(1)) : null;
 
           const allIds = [prod.id, ...relatedRows.map((r) => r.id)];
           const [relatedStats, fifoPrices] = await Promise.all([
@@ -782,6 +827,7 @@ export function createStorefrontService(
             retailUnitName: prod.retailUnitName,
             retailConversionFactor: prod.retailConversionFactor,
             availableAgeGroups,
+            ratingBreakdown,
             reviews: approvedReviews.map((r) => ({
               id: r.id,
               displayName: formatDisplayReviewerName(r.reviewerName, r.displayNameMode),
@@ -1239,10 +1285,15 @@ export function createStorefrontService(
     },
 
     async getReviewFormByToken(token) {
+      const trimmedToken = token.trim();
+      if (!trimmedToken) {
+        throw new DomainError(ERROR_CODE.NotFound, 404, 'Tautan ulasan tidak ditemukan.');
+      }
+
       const [tokenRow] = await db
         .select()
         .from(reviewTokens)
-        .where(eq(reviewTokens.token, token.trim()))
+        .where(eq(reviewTokens.token, trimmedToken))
         .limit(1);
 
       if (!tokenRow) {
@@ -1256,7 +1307,13 @@ export function createStorefrontService(
         await db
           .update(reviewTokens)
           .set({ status: REVIEW_TOKEN_STATUS.Expired })
-          .where(eq(reviewTokens.id, tokenRow.id));
+          .where(
+            and(
+              eq(reviewTokens.id, tokenRow.id),
+              eq(reviewTokens.status, REVIEW_TOKEN_STATUS.Active),
+              lt(reviewTokens.expiresAt, now),
+            ),
+          );
       }
 
       const [saleRow] = await db.select().from(sales).where(eq(sales.id, tokenRow.saleId)).limit(1);
@@ -1265,20 +1322,39 @@ export function createStorefrontService(
         throw new DomainError(ERROR_CODE.NotFound, 404, 'Transaksi ulasan tidak ditemukan.');
       }
 
-      const soldItems = await db
-        .select({
-          productId: saleItems.productId,
-          productName: saleItems.productNameSnapshot,
-          productType: saleItems.productTypeSnapshot,
-          unit: saleItems.unitSnapshot,
-          qty: saleItems.qty,
-          voidedQty: saleItems.voidedQty,
-          slug: products.slug,
-          imageUrl: products.imageUrl,
-        })
-        .from(saleItems)
-        .leftJoin(products, eq(saleItems.productId, products.id))
-        .where(eq(saleItems.saleId, saleRow.id));
+      if (saleRow.status === SALE_STATUS.Void) {
+        effectiveStatus = REVIEW_TOKEN_STATUS.Cancelled;
+      }
+
+      const [soldItems, existingSaleReviews] = await Promise.all([
+        db
+          .select({
+            productId: saleItems.productId,
+            productName: saleItems.productNameSnapshot,
+            productType: saleItems.productTypeSnapshot,
+            unit: saleItems.unitSnapshot,
+            qty: saleItems.qty,
+            voidedQty: saleItems.voidedQty,
+            slug: products.slug,
+            imageUrl: products.imageUrl,
+          })
+          .from(saleItems)
+          .leftJoin(products, eq(saleItems.productId, products.id))
+          .where(eq(saleItems.saleId, saleRow.id)),
+        db
+          .select({
+            id: cmsProductReviews.id,
+            productId: cmsProductReviews.productId,
+            rating: cmsProductReviews.rating,
+            comment: cmsProductReviews.comment,
+            status: cmsProductReviews.status,
+            createdAt: cmsProductReviews.createdAt,
+          })
+          .from(cmsProductReviews)
+          .where(eq(cmsProductReviews.saleId, saleRow.id)),
+      ]);
+
+      const existingReviewByProduct = new Map(existingSaleReviews.map((r) => [r.productId, r]));
 
       const uniqueProducts = new Map<
         string,
@@ -1311,11 +1387,38 @@ export function createStorefrontService(
         }
       }
 
+      const activeProductsList = Array.from(uniqueProducts.values());
+      const totalProductsCount = activeProductsList.length;
+      const reviewedCount = activeProductsList.filter((p) =>
+        existingReviewByProduct.has(p.productId),
+      ).length;
+      const remainingProductsCount = Math.max(0, totalProductsCount - reviewedCount);
+
+      if (
+        effectiveStatus === REVIEW_TOKEN_STATUS.Active &&
+        totalProductsCount > 0 &&
+        remainingProductsCount === 0
+      ) {
+        effectiveStatus = REVIEW_TOKEN_STATUS.Used;
+        await db
+          .update(reviewTokens)
+          .set({ status: REVIEW_TOKEN_STATUS.Used })
+          .where(
+            and(
+              eq(reviewTokens.id, tokenRow.id),
+              eq(reviewTokens.status, REVIEW_TOKEN_STATUS.Active),
+            ),
+          );
+      }
+
       const isUsable =
         effectiveStatus === REVIEW_TOKEN_STATUS.Active &&
-        tokenRow.submittedAt === null &&
         tokenRow.expiresAt >= now &&
-        saleRow.status !== SALE_STATUS.Void;
+        saleRow.status !== SALE_STATUS.Void &&
+        remainingProductsCount > 0;
+
+      const isGenericCustomer =
+        isUsable && saleRow.customerNameSnapshot.trim().toLowerCase() === 'pelanggan umum';
 
       return {
         token: tokenRow.token,
@@ -1324,49 +1427,86 @@ export function createStorefrontService(
         expiresAt: tokenRow.expiresAt.toISOString(),
         submittedAt: tokenRow.submittedAt ? tokenRow.submittedAt.toISOString() : null,
         invoiceNumber: saleRow.invoiceNumber,
-        customerName: saleRow.customerNameSnapshot,
+        customerName: isUsable ? saleRow.customerNameSnapshot : '',
+        isGenericCustomer,
         saleStatus: saleRow.status,
-        products: Array.from(uniqueProducts.values()).map((p) => ({
-          productId: p.productId,
-          name: p.name,
-          slug: p.slug,
-          productType: p.productType,
-          imageUrl: p.imageUrl,
-          unit: p.unit,
-          qty: p.qtyNum.toFixed(3),
-        })),
+        totalProductsCount,
+        reviewedCount,
+        remainingProductsCount,
+        products: isUsable
+          ? activeProductsList.map((p) => {
+              const rev = existingReviewByProduct.get(p.productId);
+              return {
+                productId: p.productId,
+                name: p.name,
+                slug: p.slug,
+                productType: p.productType,
+                imageUrl: p.imageUrl,
+                unit: p.unit,
+                qty: p.qtyNum.toFixed(3),
+                existingReview: rev
+                  ? {
+                      id: rev.id,
+                      rating: rev.rating,
+                      comment: rev.comment,
+                      status: rev.status,
+                      createdAt: rev.createdAt.toISOString(),
+                    }
+                  : null,
+              };
+            })
+          : [],
       };
     },
 
     async submitReviewsByToken(token, input) {
-      return db.transaction(async (tx) => {
-        const [lockedToken] = await tx
-          .select()
+      const trimmedToken = token.trim();
+      if (!trimmedToken) {
+        throw new DomainError(ERROR_CODE.NotFound, 404, 'Tautan ulasan tidak ditemukan.');
+      }
+
+      let expiredTokenToMark: { readonly id: string; readonly at: Date } | null = null;
+
+      const result = await db.transaction(async (tx) => {
+        // Langkah 1: Cari saleId dari token lalu kunci dalam urutan baku (sales -> review_tokens)
+        // agar selaras dengan voidSale & extendReviewToken dan bebas deadlock / race condition.
+        const [tokenLookup] = await tx
+          .select({ saleId: reviewTokens.saleId })
           .from(reviewTokens)
-          .where(eq(reviewTokens.token, token.trim()))
-          .for('update')
+          .where(eq(reviewTokens.token, trimmedToken))
           .limit(1);
 
-        if (!lockedToken) {
+        if (!tokenLookup) {
           throw new DomainError(ERROR_CODE.NotFound, 404, 'Tautan ulasan tidak ditemukan.');
-        }
-
-        if (lockedToken.status === REVIEW_TOKEN_STATUS.Used || lockedToken.submittedAt !== null) {
-          throw new DomainError(
-            ERROR_CODE.Conflict,
-            409,
-            'Ulasan untuk nota ini sudah pernah dikirim sebelumnya (tautan hanya berlaku 1 kali).',
-          );
         }
 
         const [saleRow] = await tx
           .select()
           .from(sales)
-          .where(eq(sales.id, lockedToken.saleId))
+          .where(eq(sales.id, tokenLookup.saleId))
+          .for('update')
           .limit(1);
 
+        if (!saleRow) {
+          throw new DomainError(ERROR_CODE.NotFound, 404, 'Transaksi ulasan tidak ditemukan.');
+        }
+
+        const [lockedToken] = await tx
+          .select()
+          .from(reviewTokens)
+          .where(eq(reviewTokens.saleId, saleRow.id))
+          .for('update')
+          .limit(1);
+
+        if (!lockedToken || lockedToken.token !== trimmedToken) {
+          throw new DomainError(
+            ERROR_CODE.NotFound,
+            404,
+            'Tautan ulasan sudah tidak berlaku atau telah diperbarui oleh admin.',
+          );
+        }
+
         if (
-          !saleRow ||
           lockedToken.status === REVIEW_TOKEN_STATUS.Cancelled ||
           saleRow.status === SALE_STATUS.Void
         ) {
@@ -1377,64 +1517,110 @@ export function createStorefrontService(
           );
         }
 
-        const now = new Date();
-        if (lockedToken.status !== REVIEW_TOKEN_STATUS.Active || lockedToken.expiresAt < now) {
-          if (lockedToken.status === REVIEW_TOKEN_STATUS.Active) {
-            await tx
-              .update(reviewTokens)
-              .set({ status: REVIEW_TOKEN_STATUS.Expired })
-              .where(eq(reviewTokens.id, lockedToken.id));
-          }
+        if (lockedToken.status === REVIEW_TOKEN_STATUS.Used) {
           throw new DomainError(
-            ERROR_CODE.ValidationError,
-            400,
-            'Masa berlaku tautan ulasan (7 hari) telah berakhir.',
+            ERROR_CODE.Conflict,
+            409,
+            'Seluruh produk pada nota ini sudah pernah diulas sebelumnya.',
           );
         }
 
-        const soldRows = await tx
-          .select({ productId: saleItems.productId })
-          .from(saleItems)
-          .where(eq(saleItems.saleId, saleRow.id));
+        const now = new Date();
+        if (lockedToken.status !== REVIEW_TOKEN_STATUS.Active || lockedToken.expiresAt < now) {
+          if (lockedToken.status === REVIEW_TOKEN_STATUS.Active && lockedToken.expiresAt < now) {
+            expiredTokenToMark = { id: lockedToken.id, at: now };
+          }
+          return null;
+        }
 
-        const allowedProductIds = new Set(soldRows.map((r) => r.productId));
-        const reviewerName = saleRow.customerNameSnapshot.trim() || 'Pelanggan Terverifikasi';
-        const mode =
-          input.displayNameMode === REVIEW_DISPLAY_MODE.Full
-            ? REVIEW_DISPLAY_MODE.Full
-            : REVIEW_DISPLAY_MODE.Initial;
+        const [soldRows, existingReviewRows] = await Promise.all([
+          tx
+            .select({
+              productId: saleItems.productId,
+              qty: saleItems.qty,
+              voidedQty: saleItems.voidedQty,
+            })
+            .from(saleItems)
+            .where(eq(saleItems.saleId, saleRow.id)),
+          tx
+            .select({ productId: cmsProductReviews.productId })
+            .from(cmsProductReviews)
+            .where(eq(cmsProductReviews.saleId, saleRow.id)),
+        ]);
+
+        // Hitung qty bersih per produk (mengeluarkan item yang sudah di-Void penuh secara parsial)
+        const netQtyByProduct = new Map<string, number>();
+        for (const r of soldRows) {
+          const net = Math.max(0, Number(r.qty) - Number(r.voidedQty));
+          netQtyByProduct.set(r.productId, (netQtyByProduct.get(r.productId) ?? 0) + net);
+        }
+        const allowedProductIds = new Set<string>();
+        for (const [productId, netQty] of netQtyByProduct.entries()) {
+          if (netQty > 1e-9) {
+            allowedProductIds.add(productId);
+          }
+        }
+
+        if (allowedProductIds.size === 0) {
+          throw new DomainError(
+            ERROR_CODE.ValidationError,
+            400,
+            'Tidak ada produk aktif yang dapat diulas pada nota ini.',
+          );
+        }
+
+        const alreadyReviewedProductIds = new Set(existingReviewRows.map((r) => r.productId));
 
         const seenProducts = new Set<string>();
-        let submittedCount = 0;
+        const preparedReviews: {
+          readonly productId: string;
+          readonly rating: number;
+          readonly comment: string;
+        }[] = [];
 
         for (const rev of input.reviews) {
-          if (!allowedProductIds.has(rev.productId) || seenProducts.has(rev.productId)) {
-            continue;
-          }
-          seenProducts.add(rev.productId);
-          const cleanComment = rev.comment.replace(/<[^>]+>/g, '').trim();
-          if (cleanComment.length < 3) {
+          if (seenProducts.has(rev.productId)) {
             throw new DomainError(
               ERROR_CODE.ValidationError,
               400,
-              'Komentar ulasan minimal 3 karakter.',
+              'Produk yang sama tidak boleh dikirim dua kali dalam satu pengisian.',
+            );
+          }
+          seenProducts.add(rev.productId);
+
+          if (!allowedProductIds.has(rev.productId)) {
+            throw new DomainError(
+              ERROR_CODE.ValidationError,
+              400,
+              'Terdapat produk yang tidak valid atau sudah dibatalkan (Void) pada nota ini.',
             );
           }
 
-          await tx.insert(cmsProductReviews).values({
+          if (alreadyReviewedProductIds.has(rev.productId)) {
+            throw new DomainError(
+              ERROR_CODE.Conflict,
+              409,
+              'Salah satu produk yang dipilih sudah pernah Anda ulas sebelumnya.',
+            );
+          }
+
+          const cleanComment = sanitizePlainComment(rev.comment);
+          if (cleanComment.length < REVIEW_COMMENT_MIN_LENGTH) {
+            throw new DomainError(
+              ERROR_CODE.ValidationError,
+              400,
+              `Komentar ulasan minimal ${String(REVIEW_COMMENT_MIN_LENGTH)} karakter.`,
+            );
+          }
+
+          preparedReviews.push({
             productId: rev.productId,
-            saleId: saleRow.id,
-            reviewerName,
-            displayNameMode: mode,
             rating: rev.rating,
             comment: cleanComment,
-            isVerifiedBuyer: true,
-            status: REVIEW_STATUS.Pending,
           });
-          submittedCount += 1;
         }
 
-        if (submittedCount === 0) {
+        if (preparedReviews.length === 0) {
           throw new DomainError(
             ERROR_CODE.ValidationError,
             400,
@@ -1442,16 +1628,114 @@ export function createStorefrontService(
           );
         }
 
+        const isGenericCustomer =
+          saleRow.customerNameSnapshot.trim().toLowerCase() === 'pelanggan umum';
+        const customName =
+          isGenericCustomer && input.customReviewerName
+            ? sanitizePlainComment(input.customReviewerName)
+            : '';
+        const reviewerName =
+          customName.length >= 2
+            ? customName
+            : saleRow.customerNameSnapshot.trim() || 'Pelanggan Terverifikasi';
+
+        const mode =
+          input.displayNameMode === REVIEW_DISPLAY_MODE.Full
+            ? REVIEW_DISPLAY_MODE.Full
+            : REVIEW_DISPLAY_MODE.Initial;
+
+        for (const rev of preparedReviews) {
+          try {
+            await tx.insert(cmsProductReviews).values({
+              productId: rev.productId,
+              saleId: saleRow.id,
+              reviewerName,
+              displayNameMode: mode,
+              rating: rev.rating,
+              comment: rev.comment,
+              isVerifiedBuyer: true,
+              status: REVIEW_STATUS.Pending,
+            });
+          } catch (err) {
+            const pgCode =
+              typeof err === 'object' && err !== null && 'code' in err
+                ? String((err as { code?: unknown }).code)
+                : typeof err === 'object' &&
+                    err !== null &&
+                    'cause' in err &&
+                    typeof (err as { cause?: unknown }).cause === 'object' &&
+                    (err as { cause?: { code?: unknown } }).cause !== null
+                  ? String((err as { cause: { code?: unknown } }).cause.code)
+                  : '';
+            if (pgCode === '23505') {
+              throw new DomainError(
+                ERROR_CODE.Conflict,
+                409,
+                'Salah satu produk yang dipilih sudah pernah Anda ulas sebelumnya.',
+              );
+            }
+            throw err;
+          }
+          alreadyReviewedProductIds.add(rev.productId);
+        }
+
+        const totalProductsCount = allowedProductIds.size;
+        let reviewedCount = 0;
+        for (const prodId of allowedProductIds) {
+          if (alreadyReviewedProductIds.has(prodId)) {
+            reviewedCount += 1;
+          }
+        }
+        const remainingProductsCount = Math.max(0, totalProductsCount - reviewedCount);
+        const allCompleted = remainingProductsCount === 0;
+
         await tx
           .update(reviewTokens)
           .set({
-            status: REVIEW_TOKEN_STATUS.Used,
+            status: allCompleted ? REVIEW_TOKEN_STATUS.Used : REVIEW_TOKEN_STATUS.Active,
             submittedAt: now,
           })
           .where(eq(reviewTokens.id, lockedToken.id));
 
-        return { submittedCount };
+        return {
+          submittedCount: preparedReviews.length,
+          reviewedCount,
+          totalProductsCount,
+          remainingProductsCount,
+          allCompleted,
+        };
       });
+
+      if (result === null) {
+        if (expiredTokenToMark !== null) {
+          const toMark = expiredTokenToMark as { readonly id: string; readonly at: Date };
+          await db
+            .update(reviewTokens)
+            .set({ status: REVIEW_TOKEN_STATUS.Expired })
+            .where(
+              and(
+                eq(reviewTokens.id, toMark.id),
+                eq(reviewTokens.status, REVIEW_TOKEN_STATUS.Active),
+                lt(reviewTokens.expiresAt, toMark.at),
+              ),
+            );
+        }
+        throw new DomainError(
+          ERROR_CODE.ValidationError,
+          400,
+          'Masa berlaku tautan ulasan telah berakhir. Hubungi admin untuk memperpanjang tautan.',
+        );
+      }
+
+      return result;
+    },
+
+    async getPendingReviewsCount() {
+      const [row] = await db
+        .select({ count: sql<number>`COUNT(*)::int` })
+        .from(cmsProductReviews)
+        .where(eq(cmsProductReviews.status, REVIEW_STATUS.Pending));
+      return Number(row?.count ?? 0);
     },
 
     async listAdminReviews(query) {
@@ -1523,7 +1807,14 @@ export function createStorefrontService(
         throw new DomainError(ERROR_CODE.NotFound, 404, 'Produk tidak ditemukan.');
       }
 
-      const cleanComment = input.comment.replace(/<[^>]+>/g, '').trim();
+      const cleanComment = sanitizePlainComment(input.comment);
+      if (cleanComment.length < REVIEW_COMMENT_MIN_LENGTH) {
+        throw new DomainError(
+          ERROR_CODE.ValidationError,
+          400,
+          `Komentar ulasan minimal ${String(REVIEW_COMMENT_MIN_LENGTH)} karakter.`,
+        );
+      }
       const [created] = await db
         .insert(cmsProductReviews)
         .values({

@@ -170,22 +170,48 @@ export const REVIEW_TOKEN_STATUS = {
 } as const;
 export type ReviewTokenStatus = (typeof REVIEW_TOKEN_STATUS)[keyof typeof REVIEW_TOKEN_STATUS];
 
+export const REVIEW_COMMENT_MIN_LENGTH = 3 as const;
+export const REVIEW_COMMENT_MAX_LENGTH = 1000 as const;
+export const DEFAULT_REVIEW_TOKEN_DAYS = 30 as const;
+
 export const submitTokenReviewsSchema = z.object({
   displayNameMode: z
     .enum([REVIEW_DISPLAY_MODE.Initial, REVIEW_DISPLAY_MODE.Full])
     .default(REVIEW_DISPLAY_MODE.Initial),
+  customReviewerName: z
+    .string()
+    .trim()
+    .min(2, 'Nama minimal 2 karakter')
+    .max(120, 'Nama maksimal 120 karakter')
+    .optional(),
   reviews: z
     .array(
       z.object({
         productId: z.string().uuid('Produk tidak valid'),
         rating: z.coerce.number().int().min(1).max(5),
-        comment: z.string().trim().min(3, 'Komentar minimal 3 karakter').max(1000),
+        comment: z
+          .string()
+          .trim()
+          .min(
+            REVIEW_COMMENT_MIN_LENGTH,
+            `Komentar minimal ${String(REVIEW_COMMENT_MIN_LENGTH)} karakter`,
+          )
+          .max(
+            REVIEW_COMMENT_MAX_LENGTH,
+            `Komentar maksimal ${String(REVIEW_COMMENT_MAX_LENGTH)} karakter`,
+          ),
       }),
     )
     .min(1, 'Minimal satu ulasan produk wajib diisi')
     .max(30),
 });
 export type SubmitTokenReviewsInput = z.infer<typeof submitTokenReviewsSchema>;
+
+export const extendReviewTokenSchema = z.object({
+  extraDays: z.coerce.number().int().min(1).max(90).default(14),
+  regenerateToken: z.boolean().default(false),
+});
+export type ExtendReviewTokenInput = z.infer<typeof extendReviewTokenSchema>;
 
 export const createAdminProductReviewSchema = z.object({
   productId: z.string().uuid('Produk wajib dipilih'),
@@ -194,8 +220,18 @@ export const createAdminProductReviewSchema = z.object({
     .enum([REVIEW_DISPLAY_MODE.Initial, REVIEW_DISPLAY_MODE.Full])
     .default(REVIEW_DISPLAY_MODE.Initial),
   rating: z.coerce.number().int().min(1).max(5).default(5),
-  comment: z.string().trim().min(3, 'Komentar minimal 3 karakter').max(1000),
-  isVerifiedBuyer: z.boolean().default(true),
+  comment: z
+    .string()
+    .trim()
+    .min(
+      REVIEW_COMMENT_MIN_LENGTH,
+      `Komentar minimal ${String(REVIEW_COMMENT_MIN_LENGTH)} karakter`,
+    )
+    .max(
+      REVIEW_COMMENT_MAX_LENGTH,
+      `Komentar maksimal ${String(REVIEW_COMMENT_MAX_LENGTH)} karakter`,
+    ),
+  isVerifiedBuyer: z.boolean().default(false),
   status: z
     .enum([REVIEW_STATUS.Pending, REVIEW_STATUS.Approved, REVIEW_STATUS.Hidden])
     .default(REVIEW_STATUS.Approved),

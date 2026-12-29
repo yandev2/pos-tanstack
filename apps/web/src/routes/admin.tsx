@@ -231,6 +231,15 @@ function AdminLayout() {
   const isDark = theme === 'dark' || (theme === 'system' && systemDark);
   const user = meQuery.data?.user;
   const perms = new Set(user?.permissions ?? []);
+  const canManageCms = user?.role === 'superadmin' || perms.has(PERMISSION.CmsManage);
+
+  const pendingReviewsQuery = useQuery({
+    queryKey: ['admin-pending-reviews-count'],
+    enabled: Boolean(user && canManageCms),
+    staleTime: 60_000,
+    queryFn: () => apiFetch<{ pendingCount: number }>('/api/cms/reviews/pending-count'),
+  });
+  const pendingReviewsCount = pendingReviewsQuery.data?.pendingCount ?? 0;
   const userInitials = (user?.name ?? 'U')
     .split(/\s+/)
     .filter(Boolean)
@@ -359,6 +368,19 @@ function AdminLayout() {
                             />
                             <span className="truncate">{item.label}</span>
                           </span>
+                          {item.to === '/admin/cms' && pendingReviewsCount > 0 ? (
+                            <span
+                              title={`${String(pendingReviewsCount)} ulasan produk menunggu moderasi`}
+                              className={cn(
+                                'ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
+                                active
+                                  ? 'bg-primary-foreground/20 text-primary-foreground'
+                                  : 'bg-warning-bg text-warning-fg ring-1 ring-warning-border',
+                              )}
+                            >
+                              {pendingReviewsCount > 99 ? '99+' : String(pendingReviewsCount)}
+                            </span>
+                          ) : null}
                         </Link>
                       );
                     })}

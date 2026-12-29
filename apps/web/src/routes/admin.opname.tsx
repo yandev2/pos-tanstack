@@ -72,6 +72,9 @@ function AdminOpnamePage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [reasonFilter, setReasonFilter] = useState('');
+  const [productFilter, setProductFilter] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [detailTarget, setDetailTarget] = useState<OpnameRow | null>(null);
 
@@ -95,14 +98,31 @@ function AdminOpnamePage() {
   const canViewCost = user?.role === 'superadmin' || perms.has(PERMISSION.ProductsViewCost);
 
   const opnamesQuery = useQuery({
-    queryKey: ['admin-opnames'],
-    queryFn: () => apiFetch<{ items: OpnameRow[] }>('/api/inventory/opname'),
+    queryKey: ['admin-opnames', reasonFilter, productFilter, startDate, endDate],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (reasonFilter) qs.set('reason', reasonFilter);
+      if (productFilter) qs.set('productId', productFilter);
+      if (startDate) qs.set('startDate', startDate);
+      if (endDate) qs.set('endDate', endDate);
+      const queryStr = qs.toString();
+      return apiFetch<{ items: OpnameRow[] }>(
+        `/api/inventory/opname${queryStr ? `?${queryStr}` : ''}`,
+      );
+    },
   });
 
   const productsQuery = useQuery({
     queryKey: ['admin-products-opts'],
     queryFn: () => apiFetch<{ items: ProductOpt[] }>('/api/products?activeOnly=true'),
   });
+
+  const filterProductsQuery = useQuery({
+    queryKey: ['admin-products-filter-opts'],
+    queryFn: () => apiFetch<{ items: ProductOpt[] }>('/api/products'),
+  });
+
+  const filterProductsList = filterProductsQuery.data?.items ?? productsQuery.data?.items ?? [];
 
   const productDetailQuery = useQuery({
     queryKey: ['opname-product-batches', productId],
@@ -179,7 +199,6 @@ function AdminOpnamePage() {
   };
 
   const rows = (opnamesQuery.data?.items ?? []).filter((r) => {
-    if (reasonFilter && r.reason !== reasonFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -200,7 +219,7 @@ function AdminOpnamePage() {
     return sum + Number(r.totalValue);
   }, 0);
 
-  const modalFilterCount = reasonFilter ? 1 : 0;
+  const modalFilterCount = [reasonFilter, productFilter, startDate, endDate].filter(Boolean).length;
   const activeFilterCount = modalFilterCount + (search.trim() ? 1 : 0);
 
   return (
@@ -267,24 +286,76 @@ function AdminOpnamePage() {
         activeFilterCount={activeFilterCount}
         filterModalCount={modalFilterCount}
         filterModalTitle="Filter Opname Stok"
-        filterModalDescription="Saring riwayat opname berdasarkan alasan penyesuaian."
+        filterModalDescription="Saring riwayat opname berdasarkan alasan, produk, dan rentang tanggal."
         resultSummary={`${String(rows.length)} opname`}
         onReset={() => {
           setSearch('');
           setReasonFilter('');
+          setProductFilter('');
+          setStartDate('');
+          setEndDate('');
         }}
-        onResetModalFilters={() => setReasonFilter('')}
+        onResetModalFilters={() => {
+          setReasonFilter('');
+          setProductFilter('');
+          setStartDate('');
+          setEndDate('');
+        }}
         filterModalContent={
-          <div className="space-y-1.5">
-            <Label>Alasan Opname</Label>
-            <Select value={reasonFilter} onChange={(e) => setReasonFilter(e.target.value)}>
-              <option value="">Semua Alasan</option>
-              {Object.entries(REASON_LABELS).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
+          <div className="space-y-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="opn-filter-reason">Alasan Opname</Label>
+              <Select
+                id="opn-filter-reason"
+                value={reasonFilter}
+                onChange={(e) => setReasonFilter(e.target.value)}
+              >
+                <option value="">Semua Alasan</option>
+                {Object.entries(REASON_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="opn-filter-product">Produk</Label>
+              <Select
+                id="opn-filter-product"
+                value={productFilter}
+                onChange={(e) => setProductFilter(e.target.value)}
+              >
+                <option value="">Semua Produk</option>
+                {filterProductsList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.baseUnit})
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="opn-filter-start">Dari Tanggal</Label>
+                <DatePicker
+                  id="opn-filter-start"
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={setStartDate}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="opn-filter-end">Sampai Tanggal</Label>
+                <DatePicker
+                  id="opn-filter-end"
+                  align="right"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={setEndDate}
+                />
+              </div>
+            </div>
           </div>
         }
       />
@@ -311,6 +382,17 @@ function AdminOpnamePage() {
                   className="px-3.5 py-8 text-center text-xs text-muted-foreground"
                 >
                   Memuat riwayat opname stok...
+                </td>
+              </tr>
+            ) : opnamesQuery.isError ? (
+              <tr>
+                <td
+                  colSpan={canViewCost ? 6 : 5}
+                  className="px-3.5 py-8 text-center text-xs text-destructive"
+                >
+                  {opnamesQuery.error instanceof Error
+                    ? opnamesQuery.error.message
+                    : 'Gagal memuat riwayat opname stok.'}
                 </td>
               </tr>
             ) : rows.length === 0 ? (
@@ -510,113 +592,128 @@ function AdminOpnamePage() {
         onOpenChange={(open) => {
           if (!open) setDetailTarget(null);
         }}
-        title={detailTarget ? `Detail Opname ${detailTarget.opnameNumber}` : 'Detail Opname Stok'}
-        description="Rincian penyesuaian stok fisik, batch, nilai kerugian, serta alasan opname."
-        widthClassName="max-w-lg"
+        title={detailTarget ? `Opname ${detailTarget.opnameNumber}` : 'Detail Opname Stok'}
+        description={
+          detailTarget
+            ? `${new Date(`${detailTarget.opnameDate}T00:00:00`).toLocaleDateString('id-ID', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })} · ${detailTarget.createdByName ?? 'Sistem'}`
+            : undefined
+        }
+        widthClassName="max-w-md"
       >
-        {detailTarget ? (
-          <div className="space-y-3.5 text-xs">
-            <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3">
-              <div>
-                <div className="text-[11px] text-muted-foreground">No. Opname</div>
-                <div className="mt-0.5 font-mono font-semibold text-foreground">
-                  {detailTarget.opnameNumber}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-muted-foreground">Tanggal</div>
-                <div className="mt-0.5 font-medium text-foreground">{detailTarget.opnameDate}</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-muted-foreground">Produk</div>
-                <div className="mt-0.5 font-medium text-foreground">{detailTarget.productName}</div>
-                <div className="font-mono text-[10.5px] text-muted-foreground">
-                  SKU: {detailTarget.sku}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-muted-foreground">Batch</div>
-                <div className="mt-0.5 font-mono font-medium text-foreground">
-                  {detailTarget.batchCode ?? '-'}
-                </div>
-              </div>
-              <div className="col-span-2 border-t border-border/60 pt-2">
-                <div className="text-[11px] text-muted-foreground">Dilakukan Oleh</div>
-                <div className="mt-0.5 font-medium text-foreground">
-                  {detailTarget.createdByName ?? 'Sistem'}
-                </div>
-              </div>
-            </div>
+        {detailTarget
+          ? (() => {
+              const deltaNum = Number(detailTarget.qtyDelta);
+              const isLoss = deltaNum < 0;
+              const formattedDelta = `${deltaNum > 0 ? '+' : deltaNum < 0 ? '−' : ''}${formatQty(Math.abs(deltaNum))} ${detailTarget.unit}`;
+              return (
+                <div className="space-y-4 text-xs">
+                  {/* Ringkasan Produk & Dampak Utama */}
+                  <div className="flex items-start justify-between gap-4 pt-0.5">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[14px] font-semibold leading-snug text-foreground">
+                        {detailTarget.productName}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        SKU <span className="font-medium text-foreground/75">{detailTarget.sku}</span>
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p
+                        className={`text-[15px] font-bold tracking-tight tabular-nums leading-snug ${
+                          isLoss ? 'text-destructive-fg' : 'text-success-fg'
+                        }`}
+                      >
+                        {formattedDelta}
+                      </p>
+                      {canViewCost && detailTarget.totalValue !== null ? (
+                        <p
+                          className={`mt-0.5 text-[11px] font-medium tabular-nums ${
+                            isLoss ? 'text-destructive-fg/85' : 'text-success-fg/85'
+                          }`}
+                        >
+                          {isLoss
+                            ? `Rugi ${formatRupiah(detailTarget.totalValue)}`
+                            : `Surplus +${formatRupiah(detailTarget.totalValue)}`}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-lg border border-border p-2.5">
-                <div className="text-[11px] text-muted-foreground">Stok Sistem</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-foreground">
-                  {formatQty(detailTarget.systemQty)} {detailTarget.unit}
-                </div>
-              </div>
-              <div className="rounded-lg border border-border p-2.5">
-                <div className="text-[11px] text-muted-foreground">Stok Fisik</div>
-                <div className="mt-0.5 font-semibold tabular-nums text-foreground">
-                  {formatQty(detailTarget.physicalQty)} {detailTarget.unit}
-                </div>
-              </div>
-              <div className="rounded-lg border border-border p-2.5">
-                <div className="text-[11px] text-muted-foreground">Selisih</div>
-                <div className="mt-1">
-                  <Badge tone={Number(detailTarget.qtyDelta) >= 0 ? 'success' : 'danger'}>
-                    {Number(detailTarget.qtyDelta) >= 0 ? '+' : ''}
-                    {formatQty(detailTarget.qtyDelta)} {detailTarget.unit}
-                  </Badge>
-                </div>
-              </div>
-            </div>
+                  {/* Daftar Rincian Bersih */}
+                  <dl className="divide-y divide-border/60 border-y border-border/60">
+                    <div className="flex items-center justify-between gap-4 py-2.5">
+                      <dt className="text-muted-foreground">Perubahan Stok</dt>
+                      <dd className="inline-flex items-center gap-1.5 font-medium tabular-nums text-foreground">
+                        <span>
+                          {formatQty(detailTarget.systemQty)} {detailTarget.unit}
+                        </span>
+                        <span aria-hidden="true" className="text-muted-foreground">
+                          →
+                        </span>
+                        <span>
+                          {formatQty(detailTarget.physicalQty)} {detailTarget.unit}
+                        </span>
+                      </dd>
+                    </div>
 
-            {canViewCost ? (
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-lg border border-border p-2.5">
-                  <div className="text-[11px] text-muted-foreground">Harga Beli / Unit</div>
-                  <div className="mt-0.5 font-semibold tabular-nums text-foreground">
-                    {detailTarget.unitCost !== null ? formatRupiah(detailTarget.unitCost) : '—'}
+                    {canViewCost ? (
+                      <div className="flex items-center justify-between gap-4 py-2.5">
+                        <dt className="text-muted-foreground">Harga Beli / Unit</dt>
+                        <dd className="font-medium tabular-nums text-foreground">
+                          {detailTarget.unitCost !== null
+                            ? formatRupiah(detailTarget.unitCost)
+                            : '—'}
+                        </dd>
+                      </div>
+                    ) : null}
+
+                    <div className="flex items-center justify-between gap-4 py-2.5">
+                      <dt className="text-muted-foreground">Alasan</dt>
+                      <dd className="font-medium text-foreground">
+                        {REASON_LABELS[detailTarget.reason] ?? detailTarget.reason}
+                      </dd>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 py-2.5">
+                      <dt className="text-muted-foreground">Batch</dt>
+                      <dd className="font-medium tracking-wide text-foreground">
+                        {detailTarget.batchCode ?? '—'}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* Catatan */}
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium text-muted-foreground">Catatan</div>
+                    <p className="border-l-2 border-border pl-2.5 leading-relaxed text-foreground/90">
+                      {detailTarget.notes ? (
+                        detailTarget.notes
+                      ) : (
+                        <span className="italic text-muted-foreground">
+                          Tidak ada catatan tambahan.
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex justify-end border-t border-border/60 pt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDetailTarget(null)}
+                    >
+                      Tutup
+                    </Button>
                   </div>
                 </div>
-                <div className="rounded-lg border border-border p-2.5">
-                  <div className="text-[11px] text-muted-foreground">Dampak Nilai</div>
-                  <div className="mt-1">
-                    {detailTarget.totalValue === null ? (
-                      '—'
-                    ) : Number(detailTarget.qtyDelta) < 0 ? (
-                      <Badge tone="danger">Rugi {formatRupiah(detailTarget.totalValue)}</Badge>
-                    ) : (
-                      <Badge tone="success">Surplus +{formatRupiah(detailTarget.totalValue)}</Badge>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            <div className="space-y-1 rounded-lg border border-border p-3">
-              <div className="text-[11px] text-muted-foreground">Alasan &amp; Catatan</div>
-              <div className="font-semibold text-foreground">
-                {REASON_LABELS[detailTarget.reason] ?? detailTarget.reason}
-              </div>
-              <p className="text-muted-foreground">
-                {detailTarget.notes || 'Tidak ada catatan tambahan.'}
-              </p>
-            </div>
-
-            <div className="flex justify-end border-t border-border pt-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setDetailTarget(null)}
-              >
-                Tutup
-              </Button>
-            </div>
-          </div>
-        ) : null}
+              );
+            })()
+          : null}
       </FormDialog>
     </div>
   );

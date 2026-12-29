@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, FileArchive, RefreshCw, Server, UploadCloud, X } from 'lucide-react';
 import { BACKUP_UPLOAD_DEFAULT_CHUNK_BYTES } from '@repo/contracts';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import {
   uploadBackupArchiveChunked,
   type BackupUploadProgress,
   type UploadedBackupResult,
 } from '@/features/backup/api';
+import { copyTextToClipboard } from '@/lib/clipboard';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
@@ -102,12 +103,10 @@ export function BackupUploadCard({
   };
 
   const handleCopyRsync = async () => {
-    try {
-      await navigator.clipboard.writeText(RSYNC_EXAMPLE_CMD);
+    const ok = await copyTextToClipboard(RSYNC_EXAMPLE_CMD);
+    if (ok) {
       setCopiedRsync(true);
       window.setTimeout(() => setCopiedRsync(false), 2000);
-    } catch {
-      // Abaikan jika clipboard diblokir browser
     }
   };
 
@@ -116,18 +115,19 @@ export function BackupUploadCard({
     : 0;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <UploadCloud className="h-4 w-4 text-primary" />
-          Unggah Arsip Backup Eksternal
-        </CardTitle>
-        <CardDescription>
-          Impor berkas <code>.zip</code> dari server lama (maks. 10 GB) menggunakan unggahan
-          bertahap 5 MB/bagian agar hemat RAM &amp; aman melewati batas Nginx.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <Card className="flex flex-col justify-between overflow-hidden p-0">
+      <div className="flex-1 space-y-4 p-5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <UploadCloud className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-semibold text-foreground">Unggah Arsip Backup Eksternal</h2>
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Impor arsip <code>.zip</code> dari server lama (maks. 10 GB) secara bertahap 5 MB/bagian
+            agar aman dan hemat memori.
+          </p>
+        </div>
+
         <input
           ref={fileInputRef}
           type="file"
@@ -162,13 +162,13 @@ export function BackupUploadCard({
               if (disabled) return;
               pickFile(e.dataTransfer.files?.[0] ?? null);
             }}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-5 text-center transition-colors ${
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed px-4 py-5 text-center transition-colors ${
               isDragging
                 ? 'border-primary bg-primary/5'
                 : 'border-border bg-muted/20 hover:border-primary/50 hover:bg-muted/35'
             } ${disabled ? 'pointer-events-none opacity-60' : ''}`}
           >
-            <FileArchive className="h-7 w-7 text-primary/80" />
+            <FileArchive className="h-6 w-6 text-primary/80" />
             {selectedFile ? (
               <div className="mt-2 max-w-full space-y-1">
                 <p
@@ -178,7 +178,7 @@ export function BackupUploadCard({
                   {selectedFile.name}
                 </p>
                 <p className="text-[11px] tabular-nums text-muted-foreground">
-                  {formatBytes(selectedFile.size)} • {estimatedChunks} bagian (5 MB/bagian)
+                  {formatBytes(selectedFile.size)} · {estimatedChunks} bagian (5 MB/bagian)
                 </p>
               </div>
             ) : (
@@ -187,7 +187,7 @@ export function BackupUploadCard({
                   Klik untuk memilih atau seret arsip <code>.zip</code> ke sini
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Otomatis divalidasi (signature ZIP, anti Zip-Slip, wajib memuat{' '}
+                  Otomatis divalidasi (signature ZIP, anti Zip-Slip, memuat{' '}
                   <code>database.sql</code>)
                 </p>
               </div>
@@ -210,7 +210,7 @@ export function BackupUploadCard({
                 <p className="truncate text-[11px] tabular-nums text-muted-foreground">
                   {formatBytes(progress.uploadedBytes)} / {formatBytes(progress.totalBytes)}
                   {progress.bytesPerSecond > 0
-                    ? ` • ${formatBytes(progress.bytesPerSecond)}/dtk`
+                    ? ` · ${formatBytes(progress.bytesPerSecond)}/dtk`
                     : ''}
                 </p>
               </div>
@@ -244,46 +244,17 @@ export function BackupUploadCard({
           </div>
         ) : null}
 
-        {!isUploading ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              className="gap-1.5"
-              disabled={disabled || !selectedFile}
-              onClick={() => void handleStartUpload()}
-            >
-              <UploadCloud className="h-3.5 w-3.5" />
-              <span>Unggah Arsip Backup</span>
-            </Button>
-            {selectedFile ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setSelectedFile(null);
-                  if (fileInputRef.current) fileInputRef.current.value = '';
-                }}
-              >
-                Bersihkan
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-
         {/* Jalur B: Transfer Langsung Server-to-Server untuk arsip multi-GB */}
-        <details className="rounded-md border border-border/80 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+        <details className="rounded-lg bg-muted/35 px-3.5 py-2.5 text-[11px] text-muted-foreground">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-foreground">
             <Server className="h-3.5 w-3.5 text-primary" />
-            <span>Arsip sangat besar (&gt; 2 GB) / pindah VPS? Gunakan transfer langsung</span>
+            <span>Arsip sangat besar (&gt; 2 GB)? Gunakan transfer langsung (rsync)</span>
           </summary>
           <div className="mt-2 space-y-2 border-t border-border/60 pt-2 leading-relaxed">
             <p>
-              Untuk migrasi arsip puluhan GB, transfer langsung antar-server via <code>rsync</code>{' '}
-              jauh lebih cepat dan tanpa beban browser. Gunakan nama berkas tanpa spasi (huruf,
-              angka, <code>.</code>, <code>_</code>, <code>-</code>, akhiran <code>.zip</code>),
-              lalu klik <strong>Segarkan Daftar</strong> dan lakukan Restore dari tabel di samping.
+              Transfer antar-server via <code>rsync</code> lebih cepat tanpa beban browser. Setelah
+              berkas <code>.zip</code> masuk ke folder backup, klik <strong>Segarkan Daftar</strong>{' '}
+              untuk melakukan Restore.
             </p>
             <div className="flex items-center justify-between gap-2 rounded border border-border bg-card px-2.5 py-1.5">
               <code className="truncate font-mono text-[10.5px] text-foreground">
@@ -316,7 +287,37 @@ export function BackupUploadCard({
             </Button>
           </div>
         </details>
-      </CardContent>
+      </div>
+
+      {!isUploading ? (
+        <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3">
+          {selectedFile ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSelectedFile(null);
+                if (fileInputRef.current) fileInputRef.current.value = '';
+              }}
+            >
+              Bersihkan
+            </Button>
+          ) : (
+            <span className="text-[11px] text-muted-foreground">Belum ada berkas dipilih</span>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5"
+            disabled={disabled || !selectedFile}
+            onClick={() => void handleStartUpload()}
+          >
+            <UploadCloud className="h-3.5 w-3.5" />
+            <span>Unggah Arsip</span>
+          </Button>
+        </div>
+      ) : null}
     </Card>
   );
 }

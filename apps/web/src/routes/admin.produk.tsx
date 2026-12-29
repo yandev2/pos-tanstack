@@ -1,7 +1,7 @@
 import { PERMISSION, type AuthUser } from '@repo/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Award, Eye, FileText, Image as ImageIcon, Package, Pencil, Plus } from 'lucide-react';
+import { Eye, FileText, Image as ImageIcon, Package, Pencil, Plus } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { FormDialog } from '@/components/shared/form-dialog';
 import { PageHeader } from '@/components/shared/page-header';
@@ -414,6 +414,7 @@ function AdminProductsPage() {
               <th className="whitespace-nowrap px-3.5 py-2.5">SKU</th>
               <th className="whitespace-nowrap px-3.5 py-2.5">Nama Produk</th>
               <th className="whitespace-nowrap px-3.5 py-2.5">Tipe</th>
+              <th className="whitespace-nowrap px-3.5 py-2.5">Pendampingan</th>
               <th className="whitespace-nowrap px-3.5 py-2.5 text-right">Stok</th>
               {canViewCost ? (
                 <th className="whitespace-nowrap px-3.5 py-2.5 text-right">Harga Beli</th>
@@ -429,7 +430,7 @@ function AdminProductsPage() {
             {isLoading ? (
               <tr>
                 <td
-                  colSpan={canViewCost ? 8 : 6}
+                  colSpan={canViewCost ? 9 : 7}
                   className="px-3.5 py-8 text-center text-xs text-muted-foreground"
                 >
                   Memuat daftar produk...
@@ -438,7 +439,7 @@ function AdminProductsPage() {
             ) : rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={canViewCost ? 8 : 6}
+                  colSpan={canViewCost ? 9 : 7}
                   className="px-3.5 py-8 text-center text-xs text-muted-foreground"
                 >
                   Belum ada produk yang cocok.
@@ -455,18 +456,25 @@ function AdminProductsPage() {
                     </td>
                     <td className="px-3.5 py-2.5">
                       <div className="font-medium text-foreground">{p.name}</div>
-                      {p.hasMentoringBenefit ? (
-                        <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                          <Award className="h-3 w-3" />
-                          Pendampingan {String(p.mentoringDurationMonths)} bln • Min{' '}
-                          {formatQty(p.mentoringMinQty)} {p.baseUnit}
-                        </div>
-                      ) : null}
                     </td>
                     <td className="px-3.5 py-2.5">
                       <Badge tone={p.productType === 'BIBIT_SAWIT' ? 'success' : 'info'}>
                         {p.productType === 'BIBIT_SAWIT' ? 'Bibit Sawit' : 'Pupuk'}
                       </Badge>
+                    </td>
+                    <td className="whitespace-nowrap px-3.5 py-2.5">
+                      {p.hasMentoringBenefit ? (
+                        <div>
+                          <div className="font-medium text-foreground">
+                            {String(p.mentoringDurationMonths)} bulan
+                          </div>
+                          <div className="text-[10.5px] text-muted-foreground">
+                            Min. {formatQty(p.mentoringMinQty)} {p.baseUnit}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="px-3.5 py-2.5 text-right font-semibold tabular-nums">
                       <span className={isLow ? 'text-warning-fg' : 'text-foreground'}>

@@ -22,6 +22,64 @@ const MAX_MEDIA_ENTRY_BYTES = 5 * 1024 * 1024;
 const MEDIA_CACHE_TTL_MS = 10 * 60 * 1000;
 const PUBLIC_API_CACHE_CONTROL = 'public, max-age=15, stale-while-revalidate=60';
 const PUBLIC_MEDIA_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const REVIEW_RATE_WINDOW_MS = 60 * 1000;
+const MAX_RATE_BUCKETS = 2000;
+
+interface RateLimitBucket {
+  readonly timestamps: number[];
+}
+
+function resolveClientIp(c: Context<ApiEnv>): string {
+  const forwarded = c.req.header('x-forwarded-for');
+  if (forwarded) {
+    const first = forwarded.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = c.req.header('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  return 'unknown';
+}
+
+function createSlidingWindowLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, RateLimitBucket>();
+
+  return function consume(key: string): { allowed: boolean; retryAfterSec: number } {
+    const now = Date.now();
+    const cutoff = now - windowMs;
+
+    if (buckets.size >= MAX_RATE_BUCKETS) {
+      for (const [k, b] of buckets.entries()) {
+        while (b.timestamps.length > 0 && (b.timestamps[0] ?? 0) <= cutoff) {
+          b.timestamps.shift();
+        }
+        if (b.timestamps.length === 0) buckets.delete(k);
+      }
+      while (buckets.size >= MAX_RATE_BUCKETS) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        buckets.delete(oldestKey);
+      }
+    }
+
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { timestamps: [] };
+      buckets.set(key, bucket);
+    }
+    while (bucket.timestamps.length > 0 && (bucket.timestamps[0] ?? 0) <= cutoff) {
+      bucket.timestamps.shift();
+    }
+
+    if (bucket.timestamps.length >= maxRequests) {
+      const oldest = bucket.timestamps[0] ?? now;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      return { allowed: false, retryAfterSec };
+    }
+
+    bucket.timestamps.push(now);
+    return { allowed: true, retryAfterSec: 0 };
+  };
+}
 
 function computeEtag(body: Uint8Array): string {
   const hash = createHash('sha256').update(body).digest('base64url').slice(0, 22);
@@ -39,10 +97,22 @@ function matchesIfNoneMatch(headerVal: string | undefined, etag: string): boolea
 export function createPublicStorefrontRoutes(
   storefrontService?: StorefrontServiceContract,
   storageProvider?: StorageProvider,
+  options?: {
+    readonly reviewGetMaxPerMinute?: number;
+    readonly reviewPostMaxPerMinute?: number;
+  },
 ) {
   const router = new Hono<ApiEnv>();
   const mediaCache = new Map<string, CachedMediaEntry>();
   let mediaCacheTotalBytes = 0;
+  const consumeReviewGet = createSlidingWindowLimiter(
+    options?.reviewGetMaxPerMinute ?? 30,
+    REVIEW_RATE_WINDOW_MS,
+  );
+  const consumeReviewPost = createSlidingWindowLimiter(
+    options?.reviewPostMaxPerMinute ?? 10,
+    REVIEW_RATE_WINDOW_MS,
+  );
 
   function pruneMediaCache(requiredBytes: number): void {
     const now = Date.now();
@@ -117,6 +187,17 @@ export function createPublicStorefrontRoutes(
 
   router.get('/reviews/:token', async (c) => {
     if (!storefrontService) return notConfigured(c);
+    const rate = consumeReviewGet(`get:${resolveClientIp(c)}`);
+    if (!rate.allowed) {
+      c.header('Retry-After', String(rate.retryAfterSec));
+      return c.json(
+        {
+          code: ERROR_CODE.RateLimited,
+          message: 'Terlalu banyak permintaan. Mohon tunggu sebentar lalu coba lagi.',
+        },
+        429,
+      );
+    }
     const token = c.req.param('token').trim();
     const item = await storefrontService.getReviewFormByToken(token);
     c.header('Cache-Control', 'no-store');
@@ -125,6 +206,17 @@ export function createPublicStorefrontRoutes(
 
   router.post('/reviews/:token', async (c) => {
     if (!storefrontService) return notConfigured(c);
+    const rate = consumeReviewPost(`post:${resolveClientIp(c)}`);
+    if (!rate.allowed) {
+      c.header('Retry-After', String(rate.retryAfterSec));
+      return c.json(
+        {
+          code: ERROR_CODE.RateLimited,
+          message: 'Terlalu banyak percobaan pengiriman ulasan. Mohon tunggu 1 menit.',
+        },
+        429,
+      );
+    }
     const token = c.req.param('token').trim();
     let raw: unknown;
     try {

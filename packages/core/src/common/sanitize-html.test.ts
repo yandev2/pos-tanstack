@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatDisplayReviewerName,
   normalizeHighlights,
+  sanitizePlainComment,
   sanitizeRichHtml,
 } from './sanitize-html.js';
 
@@ -80,5 +81,18 @@ describe('formatDisplayReviewerName', () => {
     expect(formatDisplayReviewerName('   ', REVIEW_DISPLAY_MODE.Initial)).toBe(
       'Pelanggan Terverifikasi',
     );
+  });
+});
+
+describe('sanitizePlainComment', () => {
+  it('preserves normal comparison symbols < and > while trimming whitespace', () => {
+    const text = '  Bibit umur < 12 bulan, tinggi > 80cm & daun hijau segar!  ';
+    expect(sanitizePlainComment(text)).toBe(
+      'Bibit umur < 12 bulan, tinggi > 80cm & daun hijau segar!',
+    );
+  });
+
+  it('strips invisible control characters and normalizes CRLF to LF', () => {
+    expect(sanitizePlainComment('Bagus\r\nMantap\u0000\u0007!')).toBe('Bagus\nMantap!');
   });
 });

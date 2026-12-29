@@ -29,9 +29,11 @@ export function createDashboardRoutes(dashboardService?: DashboardServiceContrac
     const user = c.get('user');
     const includeProfit = userHasPermission(user, PERMISSION.DashboardViewProfit);
     const includeMentoring = userHasPermission(user, PERMISSION.MentoringView);
+    const includePendingReviews = userHasPermission(user, PERMISSION.CmsManage);
     const summary = await dashboardService.getSummary(parsed.data, {
       includeProfit,
       includeMentoring,
+      includePendingReviews,
     });
     return c.json({ summary }, 200);
   });

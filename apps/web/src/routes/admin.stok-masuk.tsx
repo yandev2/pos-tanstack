@@ -57,6 +57,9 @@ function AdminInboundPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [productFilter, setProductFilter] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
   const [supplierType, setSupplierType] = useState<'EXTERNAL' | 'INTERNAL'>('EXTERNAL');
@@ -87,8 +90,18 @@ function AdminInboundPage() {
   const canViewCost = user?.role === 'superadmin' || perms.has(PERMISSION.ProductsViewCost);
 
   const inboundListQuery = useQuery({
-    queryKey: ['admin-inbound-list'],
-    queryFn: () => apiFetch<{ items: InboundRow[] }>('/api/inventory/inbound'),
+    queryKey: ['admin-inbound-list', typeFilter, productFilter, startDate, endDate],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (typeFilter) qs.set('supplierType', typeFilter);
+      if (productFilter) qs.set('productId', productFilter);
+      if (startDate) qs.set('startDate', startDate);
+      if (endDate) qs.set('endDate', endDate);
+      const queryStr = qs.toString();
+      return apiFetch<{ items: InboundRow[] }>(
+        `/api/inventory/inbound${queryStr ? `?${queryStr}` : ''}`,
+      );
+    },
   });
 
   const productsQuery = useQuery({
@@ -96,7 +109,13 @@ function AdminInboundPage() {
     queryFn: () => apiFetch<{ items: ProductOpt[] }>('/api/products?activeOnly=true'),
   });
 
+  const filterProductsQuery = useQuery({
+    queryKey: ['admin-products-filter-opts'],
+    queryFn: () => apiFetch<{ items: ProductOpt[] }>('/api/products'),
+  });
+
   const productsList = productsQuery.data?.items ?? [];
+  const filterProductsList = filterProductsQuery.data?.items ?? productsList;
 
   const resetModal = () => {
     setSupplierType('EXTERNAL');
@@ -172,7 +191,6 @@ function AdminInboundPage() {
   };
 
   const rows = (inboundListQuery.data?.items ?? []).filter((r) => {
-    if (typeFilter && r.supplierType !== typeFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -184,7 +202,7 @@ function AdminInboundPage() {
 
   const totalDraftCost = items.reduce((sum, i) => sum + i.qty * i.unitCost, 0);
   const totalDraftSell = items.reduce((sum, i) => sum + i.qty * i.sellingPrice, 0);
-  const modalFilterCount = typeFilter ? 1 : 0;
+  const modalFilterCount = [typeFilter, productFilter, startDate, endDate].filter(Boolean).length;
   const activeFilterCount = modalFilterCount + (search.trim() ? 1 : 0);
 
   return (
@@ -223,21 +241,73 @@ function AdminInboundPage() {
         activeFilterCount={activeFilterCount}
         filterModalCount={modalFilterCount}
         filterModalTitle="Filter Barang Masuk"
-        filterModalDescription="Saring riwayat barang masuk berdasarkan tipe pemasok."
+        filterModalDescription="Saring riwayat barang masuk berdasarkan tipe pemasok, produk, dan rentang tanggal."
         resultSummary={`${String(rows.length)} transaksi`}
         onReset={() => {
           setSearch('');
           setTypeFilter('');
+          setProductFilter('');
+          setStartDate('');
+          setEndDate('');
         }}
-        onResetModalFilters={() => setTypeFilter('')}
+        onResetModalFilters={() => {
+          setTypeFilter('');
+          setProductFilter('');
+          setStartDate('');
+          setEndDate('');
+        }}
         filterModalContent={
-          <div className="space-y-1.5">
-            <Label>Tipe Pemasok</Label>
-            <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-              <option value="">Semua Tipe Pemasok</option>
-              <option value={SUPPLIER_TYPE.External}>External (Pemasok Luar)</option>
-              <option value={SUPPLIER_TYPE.Internal}>Internal (Unit / Kebun Sendiri)</option>
-            </Select>
+          <div className="space-y-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="inb-filter-type">Tipe Pemasok</Label>
+              <Select
+                id="inb-filter-type"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+              >
+                <option value="">Semua Tipe Pemasok</option>
+                <option value={SUPPLIER_TYPE.External}>External (Pemasok Luar)</option>
+                <option value={SUPPLIER_TYPE.Internal}>Internal (Unit / Kebun Sendiri)</option>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="inb-filter-product">Produk</Label>
+              <Select
+                id="inb-filter-product"
+                value={productFilter}
+                onChange={(e) => setProductFilter(e.target.value)}
+              >
+                <option value="">Semua Produk</option>
+                {filterProductsList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.baseUnit})
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="inb-filter-start">Dari Tanggal</Label>
+                <DatePicker
+                  id="inb-filter-start"
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={setStartDate}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="inb-filter-end">Sampai Tanggal</Label>
+                <DatePicker
+                  id="inb-filter-end"
+                  align="right"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={setEndDate}
+                />
+              </div>
+            </div>
           </div>
         }
       />
@@ -265,6 +335,17 @@ function AdminInboundPage() {
                   className="px-3.5 py-8 text-center text-xs text-muted-foreground"
                 >
                   Memuat riwayat barang masuk...
+                </td>
+              </tr>
+            ) : inboundListQuery.isError ? (
+              <tr>
+                <td
+                  colSpan={canViewCost ? 7 : 6}
+                  className="px-3.5 py-8 text-center text-xs text-destructive"
+                >
+                  {inboundListQuery.error instanceof Error
+                    ? inboundListQuery.error.message
+                    : 'Gagal memuat riwayat barang masuk.'}
                 </td>
               </tr>
             ) : rows.length === 0 ? (

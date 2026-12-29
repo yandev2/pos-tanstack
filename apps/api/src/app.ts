@@ -57,6 +57,8 @@ export interface CreateAppOptions {
   readonly maxUploadBytes?: number;
   readonly cookieSecure?: boolean;
   readonly sessionTtlSeconds?: number;
+  readonly reviewGetMaxPerMinute?: number;
+  readonly reviewPostMaxPerMinute?: number;
   readonly checkDatabaseReady?: () => Promise<boolean>;
 }
 
@@ -85,7 +87,9 @@ export function createApiApp(options: CreateAppOptions) {
           path.startsWith('/api/sales') ||
           path.startsWith('/api/inventory') ||
           path.startsWith('/api/products') ||
-          path.startsWith('/api/mentoring')
+          path.startsWith('/api/mentoring') ||
+          path.startsWith('/api/cms/reviews') ||
+          path.startsWith('/api/public/reviews')
         ) {
           await cache.bumpVersion(DASHBOARD_CACHE_VERSION_KEY);
         }
@@ -172,7 +176,14 @@ export function createApiApp(options: CreateAppOptions) {
   app.route('/api/dashboard', createDashboardRoutes(options.dashboardService));
   app.route(
     '/api/public',
-    createPublicStorefrontRoutes(options.storefrontService, options.storageProvider),
+    createPublicStorefrontRoutes(options.storefrontService, options.storageProvider, {
+      ...(options.reviewGetMaxPerMinute !== undefined
+        ? { reviewGetMaxPerMinute: options.reviewGetMaxPerMinute }
+        : {}),
+      ...(options.reviewPostMaxPerMinute !== undefined
+        ? { reviewPostMaxPerMinute: options.reviewPostMaxPerMinute }
+        : {}),
+    }),
   );
   app.route(
     '/api/cms',

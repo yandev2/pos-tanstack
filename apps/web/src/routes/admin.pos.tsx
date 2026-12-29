@@ -1,4 +1,4 @@
-import { PAYMENT_METHOD } from '@repo/contracts';
+import { DEFAULT_REVIEW_TOKEN_DAYS, PAYMENT_METHOD } from '@repo/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import {
@@ -18,6 +18,7 @@ import {
 import { useState } from 'react';
 import { FormDialog } from '@/components/shared/form-dialog';
 import { PageHeader } from '@/components/shared/page-header';
+import { ReviewQrCard } from '@/components/shared/review-qr-card';
 import {
   AlertBanner,
   Badge,
@@ -29,6 +30,7 @@ import {
   Select,
 } from '@/components/ui';
 import { ApiClientError, apiFetch, resolveApiUrl } from '@/lib/api-client';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { formatQty, formatRupiah, todayIsoDate } from '@/lib/format';
 
 interface PosActiveBatch {
@@ -225,6 +227,7 @@ interface ReceiptData {
   readonly paidAmount: string;
   readonly mentoringCreatedCount: number;
   readonly reviewToken: string | null;
+  readonly reviewExpiresAt: string | null;
   readonly items: readonly { name: string; unit: string; qty: number; price: number }[];
 }
 
@@ -381,6 +384,7 @@ function AdminPosPage() {
         paidAmount: s.paidAmount,
         mentoringCreatedCount: mentoringCreated,
         reviewToken: res.item.reviewToken?.token ?? null,
+        reviewExpiresAt: res.item.reviewToken?.expiresAt ?? null,
         items: receiptItems,
       });
       setFeedback({
@@ -440,15 +444,15 @@ function AdminPosPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
 
-          <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {products.map((p) => {
               const outOfStock = Number(p.stockQty) <= 0;
               return (
                 <Card
                   key={p.id}
-                  className="flex items-center justify-between gap-3 p-3 transition hover:border-primary/40"
+                  className="flex flex-col justify-between gap-3 p-3.5 transition hover:border-primary/40"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="flex items-start gap-3">
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40">
                       {p.imageUrl ? (
                         <img
@@ -464,39 +468,62 @@ function AdminPosPage() {
                         <Package className="h-6 w-6 text-muted-foreground" />
                       )}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-foreground">{p.name}</p>
-                      <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                        {p.sku} • Stok: {formatQty(p.stockQty)} {p.baseUnit}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="line-clamp-2 text-xs font-semibold leading-snug text-foreground">
+                        {p.name}
                       </p>
-                      <p className="mt-1 text-xs font-bold text-primary">
-                        {formatRupiah(p.sellingPrice)}
-                        {p.activeBatchCount > 1 && p.minSellingPrice !== p.maxSellingPrice ? (
-                          <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">
-                            ({String(p.activeBatchCount)} batch: {formatRupiah(p.minSellingPrice)} –{' '}
-                            {formatRupiah(p.maxSellingPrice)})
-                          </span>
-                        ) : null}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
+                        <span className="font-mono">{p.sku}</span>
+                        <span aria-hidden="true">•</span>
+                        <span
+                          className={
+                            outOfStock
+                              ? 'font-medium text-destructive-fg'
+                              : 'font-medium text-foreground/80'
+                          }
+                        >
+                          Stok {formatQty(p.stockQty)} {p.baseUnit}
+                        </span>
+                      </div>
                       {p.hasMentoringBenefit ? (
-                        <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <p className="flex items-center gap-1 text-[10.5px] font-medium text-primary">
                           <Award className="h-3 w-3 shrink-0" />
-                          Pendampingan {String(p.mentoringDurationMonths)} bln (min{' '}
-                          {formatQty(p.mentoringMinQty)} {p.baseUnit})
+                          <span className="truncate">
+                            Pendampingan {String(p.mentoringDurationMonths)} bln · Min.{' '}
+                            {formatQty(p.mentoringMinQty)} {p.baseUnit}
+                          </span>
                         </p>
                       ) : null}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    className="shrink-0"
-                    disabled={outOfStock}
-                    onClick={() => addToCart(p)}
-                    aria-label={`Tambah ${p.name}`}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {outOfStock ? 'Habis' : 'Pilih'}
-                  </Button>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold tabular-nums text-primary">
+                        {formatRupiah(p.sellingPrice)}
+                        <span className="text-[10.5px] font-normal text-muted-foreground">
+                          {' '}
+                          / {p.baseUnit}
+                        </span>
+                      </p>
+                      {p.activeBatchCount > 1 && p.minSellingPrice !== p.maxSellingPrice ? (
+                        <p className="truncate text-[10px] text-muted-foreground">
+                          {String(p.activeBatchCount)} batch: {formatRupiah(p.minSellingPrice)} –{' '}
+                          {formatRupiah(p.maxSellingPrice)}
+                        </p>
+                      ) : null}
+                    </div>
+                    <Button
+                      size="sm"
+                      className="shrink-0"
+                      disabled={outOfStock}
+                      onClick={() => addToCart(p)}
+                      aria-label={`Tambah ${p.name}`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {outOfStock ? 'Habis' : 'Pilih'}
+                    </Button>
+                  </div>
                 </Card>
               );
             })}
@@ -824,7 +851,7 @@ function AdminPosPage() {
         widthClassName="max-w-md"
       >
         {receipt ? (
-          <div className="space-y-3 text-xs">
+          <div className="pos-receipt-print-area space-y-3 text-xs">
             <div className="space-y-1 rounded-lg border border-border bg-muted/30 p-3">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">No. Nota</span>
@@ -899,6 +926,13 @@ function AdminPosPage() {
               ? (() => {
                   const origin = typeof window !== 'undefined' ? window.location.origin : '';
                   const reviewUrl = `${origin}/ulasan/${receipt.reviewToken}`;
+                  const expiryLabel = receipt.reviewExpiresAt
+                    ? new Date(receipt.reviewExpiresAt).toLocaleDateString('id-ID', {
+                        day: '2-digit',
+                        month: 'long',
+                        year: 'numeric',
+                      })
+                    : `${String(DEFAULT_REVIEW_TOKEN_DAYS)} hari`;
                   const digits = (receipt.customerPhoneSnapshot ?? '').replace(/[^0-9]/g, '');
                   const waPhone = digits
                     ? digits.startsWith('0')
@@ -909,30 +943,39 @@ function AdminPosPage() {
                     : '';
                   const waHref = waPhone
                     ? `https://wa.me/${waPhone}?text=${encodeURIComponent(
-                        `Halo ${receipt.customerNameSnapshot}, terima kasih telah berbelanja (Nota ${receipt.invoiceNumber}). Silakan beri ulasan produk kami melalui tautan terverifikasi berikut (berlaku 7 hari):\n${reviewUrl}`,
+                        `Halo ${receipt.customerNameSnapshot}, terima kasih telah berbelanja (Nota ${receipt.invoiceNumber}). Silakan beri ulasan untuk setiap produk yang dibeli melalui tautan terverifikasi berikut (berlaku hingga ${expiryLabel}):\n${reviewUrl}`,
                       )}`
                     : '';
                   return (
                     <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="no-print flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
                           <Star className="h-3.5 w-3.5 text-warning-fg" />
-                          Tautan Ulasan Pembeli (7 Hari)
+                          Tautan Ulasan Pembeli ({String(DEFAULT_REVIEW_TOKEN_DAYS)} Hari)
                         </span>
                         <Badge tone="success">Terverifikasi</Badge>
                       </div>
-                      <p className="truncate font-mono text-[10.5px] text-muted-foreground">
+                      <ReviewQrCard
+                        reviewUrl={reviewUrl}
+                        invoiceNumber={receipt.invoiceNumber}
+                        expiresAt={receipt.reviewExpiresAt}
+                        size={112}
+                      />
+                      <p className="no-print truncate font-mono text-[10.5px] text-muted-foreground">
                         {reviewUrl}
                       </p>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="no-print flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           onClick={() => {
-                            void navigator.clipboard.writeText(reviewUrl);
-                            setCopiedReceiptReview(true);
-                            window.setTimeout(() => setCopiedReceiptReview(false), 2000);
+                            void copyTextToClipboard(reviewUrl).then((ok) => {
+                              if (ok) {
+                                setCopiedReceiptReview(true);
+                                window.setTimeout(() => setCopiedReceiptReview(false), 2000);
+                              }
+                            });
                           }}
                         >
                           {copiedReceiptReview ? (
@@ -964,7 +1007,7 @@ function AdminPosPage() {
                 })()
               : null}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="no-print flex justify-end gap-2 pt-2">
               <Button variant="outline" size="sm" onClick={() => setReceipt(null)}>
                 Tutup
               </Button>

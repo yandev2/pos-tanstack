@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  MapPin,
   MessageCircle,
   Pause,
   Play,
@@ -16,11 +17,11 @@ import {
   Truck,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { StorefrontProductCard } from '../components/shared/storefront-product-card';
 import { StorefrontLayout, type PublicLayoutResponse } from '../components/storefront-layout';
-import { Badge, Button, Card } from '../components/ui';
+import { Badge, Card } from '../components/ui';
 import { apiFetch, resolveApiUrl } from '../lib/api-client';
 import { buildBannerOverlayGradient } from '../lib/banner-overlay';
-import { formatRupiah } from '../lib/format';
 import { useWaCart } from '../lib/wa-cart';
 
 interface CmsPublicItem {
@@ -389,14 +390,14 @@ function PublicHomePage() {
         </div>
       </section>
 
-      {/* Blok Tentang Kami & Statistik Nyata 2x2 */}
+      {/* Blok Tentang Kami */}
       <section
         id="tentang-kami"
-        className="scroll-mt-20 border-t border-emerald-800/40 bg-gradient-to-br from-[#0a1e12] via-[#102d1b] to-[#08190f] py-8 text-white sm:py-12"
+        className="scroll-mt-20 border-t border-emerald-800/40 bg-gradient-to-br from-[#0a1e12] via-[#102d1b] to-[#08190f] py-10 text-white sm:py-14"
       >
-        <div className="scroll-reveal mx-auto grid max-w-6xl gap-5 px-4 sm:gap-6 sm:px-6 lg:grid-cols-12 lg:items-center">
-          <div className="lg:col-span-4">
-            <div className="aspect-[16/9] overflow-hidden rounded-xl border border-emerald-700/50 bg-[#0d2616] shadow-lg sm:aspect-[4/3]">
+        <div className="scroll-reveal mx-auto grid max-w-6xl gap-7 px-4 sm:px-6 lg:grid-cols-12 lg:items-center lg:gap-10">
+          <div className="lg:col-span-5">
+            <div className="aspect-[16/10] overflow-hidden rounded-xl border border-emerald-800/60 bg-[#0d2616] sm:aspect-[4/3]">
               {aboutImg ? (
                 <img
                   src={resolveApiUrl(aboutImg)}
@@ -417,50 +418,64 @@ function PublicHomePage() {
             </div>
           </div>
 
-          <div className="space-y-2.5 lg:col-span-4">
-            <Badge
-              tone="success"
-              className="border border-lime-400/35 bg-lime-400/15 text-lime-200"
-            >
-              {cms?.aboutBadge || 'Tentang Kami'}
-            </Badge>
-            <h2 className="text-xl font-bold tracking-tight text-white">
-              {cms?.aboutTitle || cms?.tagline || 'Unit Pembibitan & Sarana Kebun Terpercaya'}
-            </h2>
-            <p className="text-xs leading-relaxed text-emerald-100/80">
+          <div className="space-y-4 lg:col-span-7">
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-lime-400/90">
+                {cms?.aboutBadge || 'Tentang Kami'}
+              </p>
+              <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                {cms?.aboutTitle || cms?.tagline || 'Unit Pembibitan & Sarana Kebun Terpercaya'}
+              </h2>
+            </div>
+
+            <p className="max-w-xl text-xs leading-relaxed text-emerald-100/80 sm:text-sm">
               {cms?.aboutDescription ||
                 'Menyediakan bibit sawit bersertifikat dengan catatan umur tanam akurat dan pupuk resmi berkualitas, didukung layanan pendampingan teknis budidaya.'}
             </p>
-            {cms?.storeAddress ? (
-              <p className="text-[11px] text-emerald-200/70">{cms.storeAddress}</p>
-            ) : null}
-          </div>
 
-          <div className="grid grid-cols-2 gap-3 lg:col-span-4">
-            <Card className="border-emerald-700/50 bg-[#12311e]/85 p-3.5 text-center text-white backdrop-blur-xs">
-              <div className="text-xl font-extrabold tabular-nums text-lime-400">
-                {String(data?.stats.productsCount ?? 0)}
+            {cms?.storeAddress || cms?.openingHours ? (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-emerald-200/75">
+                {cms?.storeAddress ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-lime-400/80" />
+                    <span>{cms.storeAddress}</span>
+                  </span>
+                ) : null}
+                {cms?.openingHours ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-lime-400/80" />
+                    <span>{cms.openingHours}</span>
+                  </span>
+                ) : null}
               </div>
-              <div className="mt-0.5 text-[11px] text-emerald-100/75">Produk Aktif</div>
-            </Card>
-            <Card className="border-emerald-700/50 bg-[#12311e]/85 p-3.5 text-center text-white backdrop-blur-xs">
-              <div className="text-xl font-extrabold tabular-nums text-lime-400">
-                {String(data?.stats.bibitCount ?? 0)}
+            ) : null}
+
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-emerald-800/55 pt-5 sm:grid-cols-4">
+              <div>
+                <dt className="text-[11px] text-emerald-200/65">Produk Aktif</dt>
+                <dd className="mt-0.5 text-xl font-bold tabular-nums text-white sm:text-2xl">
+                  {String(data?.stats.productsCount ?? 0)}
+                </dd>
               </div>
-              <div className="mt-0.5 text-[11px] text-emerald-100/75">Varian Bibit Sawit</div>
-            </Card>
-            <Card className="border-emerald-700/50 bg-[#12311e]/85 p-3.5 text-center text-white backdrop-blur-xs">
-              <div className="text-xl font-extrabold tabular-nums text-lime-400">
-                {String(data?.stats.pupukCount ?? 0)}
+              <div>
+                <dt className="text-[11px] text-emerald-200/65">Varian Bibit</dt>
+                <dd className="mt-0.5 text-xl font-bold tabular-nums text-white sm:text-2xl">
+                  {String(data?.stats.bibitCount ?? 0)}
+                </dd>
               </div>
-              <div className="mt-0.5 text-[11px] text-emerald-100/75">Varian Pupuk</div>
-            </Card>
-            <Card className="border-emerald-700/50 bg-[#12311e]/85 p-3.5 text-center text-white backdrop-blur-xs">
-              <div className="text-xl font-extrabold tabular-nums text-lime-400">
-                {String(data?.stats.mentoringProductsCount ?? 0)}
+              <div>
+                <dt className="text-[11px] text-emerald-200/65">Varian Pupuk</dt>
+                <dd className="mt-0.5 text-xl font-bold tabular-nums text-white sm:text-2xl">
+                  {String(data?.stats.pupukCount ?? 0)}
+                </dd>
               </div>
-              <div className="mt-0.5 text-[11px] text-emerald-100/75">Program Pendampingan</div>
-            </Card>
+              <div>
+                <dt className="text-[11px] text-emerald-200/65">Pendampingan</dt>
+                <dd className="mt-0.5 text-xl font-bold tabular-nums text-white sm:text-2xl">
+                  {String(data?.stats.mentoringProductsCount ?? 0)}
+                </dd>
+              </div>
+            </dl>
           </div>
         </div>
       </section>
@@ -605,100 +620,20 @@ function PublicHomePage() {
           ) : (
             <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-5 sm:gap-4 lg:grid-cols-4">
               {featuredProducts.map((p) => (
-                <Card
+                <StorefrontProductCard
                   key={p.id}
-                  className="group flex flex-col justify-between overflow-hidden border-emerald-800/60 bg-[#0b2114]/90 p-0 text-white transition-all duration-200 hover:-translate-y-1 hover:border-lime-400/45 hover:shadow-lg"
-                >
-                  <div>
-                    <Link
-                      to="/produk/$slug"
-                      params={{ slug: p.slug }}
-                      className="relative block h-28 w-full overflow-hidden bg-emerald-950 sm:h-36"
-                    >
-                      {p.imageUrl ? (
-                        <img
-                          src={resolveApiUrl(p.imageUrl)}
-                          alt={p.name}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-900 to-emerald-950 text-lime-400/75">
-                          <Sprout className="h-8 w-8 sm:h-9 sm:w-9" />
-                        </div>
-                      )}
-                      {p.badgeLabel ? (
-                        <span className="absolute left-2 top-2 rounded-md bg-lime-500 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-950 shadow-xs sm:left-2.5 sm:top-2.5 sm:px-2 sm:text-[10px]">
-                          {p.badgeLabel}
-                        </span>
-                      ) : null}
-                    </Link>
-                    <div className="p-2.5 sm:p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-1 sm:gap-2">
-                        <Badge tone={p.productType === 'BIBIT_SAWIT' ? 'success' : 'info'}>
-                          {p.productType === 'BIBIT_SAWIT' ? 'Bibit Sawit' : 'Pupuk'}
-                        </Badge>
-                        <Badge
-                          tone={
-                            p.stockBadge === 'TERSEDIA'
-                              ? 'success'
-                              : p.stockBadge === 'STOK_TERBATAS'
-                                ? 'warning'
-                                : 'danger'
-                          }
-                        >
-                          {p.stockBadge.replace('_', ' ')}
-                        </Badge>
-                      </div>
-                      <Link
-                        to="/produk/$slug"
-                        params={{ slug: p.slug }}
-                        className="mt-2 line-clamp-2 block text-xs font-semibold leading-snug text-white transition-colors group-hover:text-lime-300 sm:mt-2.5 sm:text-sm"
-                      >
-                        {p.name}
-                      </Link>
-                      {p.reviewsCount > 0 && p.avgRating !== null ? (
-                        <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] text-emerald-100/80 sm:text-[11px]">
-                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                          <span className="font-semibold text-white">{p.avgRating.toFixed(1)}</span>
-                          <span>({String(p.reviewsCount)})</span>
-                        </div>
-                      ) : null}
-                      <p className="mt-1 hidden line-clamp-2 text-xs text-emerald-100/75 sm:block">
-                        {p.shortDescription ??
-                          'Tersedia untuk pembelian eceran maupun partai kebun.'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="border-t border-emerald-800/60 bg-[#091a10]/70 p-2.5 sm:p-3.5">
-                    <p className="text-sm font-bold tabular-nums text-lime-400 sm:text-base">
-                      {formatRupiah(p.sellingPrice)}
-                      <span className="text-[10px] font-normal text-emerald-200/70 sm:text-[11px]">
-                        {' '}
-                        / {p.baseUnit}
-                      </span>
-                    </p>
-                    <Button
-                      size="sm"
-                      className="mt-2 w-full bg-lime-500 px-2 text-[11px] font-bold text-slate-950 hover:bg-lime-400 sm:mt-2.5 sm:px-3 sm:text-xs"
-                      disabled={p.stockBadge === 'HABIS'}
-                      onClick={() =>
-                        cart.addItem({
-                          productId: p.id,
-                          slug: p.slug,
-                          name: p.name,
-                          unit: p.baseUnit,
-                          price: Number(p.sellingPrice),
-                          qty: 1,
-                        })
-                      }
-                    >
-                      <span className="sm:hidden">+ Keranjang</span>
-                      <span className="hidden sm:inline">Tambah ke Keranjang WA</span>
-                    </Button>
-                  </div>
-                </Card>
+                  product={p}
+                  onAddToCart={() =>
+                    cart.addItem({
+                      productId: p.id,
+                      slug: p.slug,
+                      name: p.name,
+                      unit: p.baseUnit,
+                      price: Number(p.sellingPrice),
+                      qty: 1,
+                    })
+                  }
+                />
               ))}
             </div>
           )}

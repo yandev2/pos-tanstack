@@ -405,6 +405,12 @@ export function createCmsRoutes(
   });
 
   // ── Moderasi Ulasan Produk ───────────────────────────────────────────────
+  router.get('/reviews/pending-count', requirePermission(PERMISSION.CmsManage), async (c) => {
+    if (!storefrontService) return notConfigured(c);
+    const pendingCount = await storefrontService.getPendingReviewsCount();
+    return c.json({ pendingCount }, 200);
+  });
+
   router.get('/reviews', requirePermission(PERMISSION.CmsManage), async (c) => {
     if (!storefrontService) return notConfigured(c);
     const parsed = adminReviewListQuerySchema.safeParse(c.req.query());
